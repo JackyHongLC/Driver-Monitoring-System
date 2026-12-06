@@ -1,0 +1,35 @@
+# Keep training data and its archives local.
+/datasets/
+/data/
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+
+# Model weights, exports and generated training outputs
+/weights/
+*.pt
+*.pth
+*.onnx
+*.engine
+*.ckpt
+*.safetensors
+/runs/
+/results/
+
+# Local environments, credentials and caches
+.env
+.env.*
+!.env.example
+kaggle.json
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
