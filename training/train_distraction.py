@@ -10,7 +10,7 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from src.distraction.model import CODES, LABELS, build_model
+from src.distraction.model import CODES, PROFILES, build_model
 from training.state_farm import DEFAULT_DATA, open_data
 
 
@@ -27,6 +27,17 @@ def extract_features(model, dataset, device, batch_size):
         if step % 100 == 0 or step == len(loader):
             print(f"  encoding {step}/{len(loader)}", flush=True)
     return TensorDataset(torch.cat(features), torch.cat(labels))
+
+
+def classification_metrics(confusion):
+    counts = confusion.sum(dim=1)
+    predictions = confusion.sum(dim=0)
+    correct = confusion.diag()
+    recall = correct / counts.clamp_min(1)
+    f1 = 2 * correct / (counts + predictions).clamp_min(1)
+    return {"macro_f1": f1.mean().item(), "recall": recall.tolist(),
+            "normal_false_alarm": 1 - recall[0].item(),
+            "predicted_counts": predictions.tolist()}
 
 
 def run_epoch(model, loader, device, optimizer=None):
@@ -54,7 +65,7 @@ def run_epoch(model, loader, device, optimizer=None):
                 print(f"  batch {step}/{len(loader)}", flush=True)
     n = len(loader.dataset)
     return {"loss": loss_total / n, "accuracy": confusion.diag().sum().item() / n,
-            "confusion": confusion.tolist()}
+            "confusion": confusion.tolist(), **classification_metrics(confusion)}
 
 
 def train(args, train_set, val_set):
@@ -65,8 +76,12 @@ def train(args, train_set, val_set):
     out = args.output or DEFAULT_DATA.parents[1] / "runs" / "distraction" / datetime.now().strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=False)
     print("Run:", out, flush=True)
+    codes, labels = PROFILES[args.profile]
     metadata = {
-        "codes": CODES, "labels": LABELS, "seed": args.seed, "batch_size": args.batch_size,
+        "profile": args.profile, "codes": codes, "labels": labels,
+        "seed": args.seed, "batch_size": args.batch_size,
+        "train_limit": args.train_per_class, "val_limit": args.val_per_class,
+        "train_size": len(train_set), "validation_size": len(val_set),
         "validation_subjects": sorted({s[0] for s in val_set.samples}),
     }
     best = out / "best.pt"
@@ -97,6 +112,8 @@ def train(args, train_set, val_set):
             if score > best_score:
                 torch.save({**metadata, **record, "state_dict": model.state_dict()}, out / "pending.pt")
                 os.replace(out / "pending.pt", best)
+                (out / "summary.json").write_text(
+                    json.dumps({**metadata, **record}, ensure_ascii=False, indent=2), encoding="utf-8")
                 best_score = score
     print(f"Best validation accuracy: {best_score[0]:.2%} | {best}")
 
@@ -106,6 +123,9 @@ def main():
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA, help="Kaggle ZIP or extracted directory")
     parser.add_argument("--check-only", action="store_true", help="Check paths, split and decode both subsets")
     parser.add_argument("--seed", type=int, default=58)
+    parser.add_argument("--profile", choices=PROFILES, default="state_farm")
+    parser.add_argument("--train-per-class", type=int)
+    parser.add_argument("--val-per-class", type=int)
     parser.add_argument("--epochs", type=int, default=5, help="Epochs with frozen backbone")
     parser.add_argument("--fine-tune-epochs", type=int, default=0)
     parser.add_argument("--batch-size", type=int, default=8)
@@ -114,7 +134,9 @@ def main():
     if args.epochs < 1 or args.batch_size < 1 or args.fine_tune_epochs < 0:
         parser.error("epochs and batch-size must be positive, fine-tune-epochs must be nonnegative")
     try:
-        with open_data(args.data, args.seed) as (train_set, val_set):
+        if args.profile == "sam_dd" and args.data == DEFAULT_DATA:
+            parser.error("SAM-DD needs an explicit --data path to the converted archive")
+        with open_data(args.data, args.seed, args.train_per_class, args.val_per_class, args.profile) as (train_set, val_set):
             if args.check_only:
                 for split in (train_set, val_set):
                     split[0]

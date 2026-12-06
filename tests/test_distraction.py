@@ -10,7 +10,8 @@ import torch
 from PIL import Image
 
 from src.distraction.model import CODES, LABELS, predict_frame
-from training.state_farm import open_data
+from training.state_farm import balanced_subset, open_data
+from training.train_distraction import classification_metrics
 
 
 def make_fixture(root):
@@ -26,6 +27,25 @@ def make_fixture(root):
 
 
 class DistractionTest(unittest.TestCase):
+    def test_quota_and_metrics(self):
+        samples = [(s, c, str(n)) for s in "abc" for c in range(10) for n in range(20)]
+        subset = balanced_subset(samples, 5, 58)
+        self.assertEqual(subset, balanced_subset(samples, 5, 58))
+        self.assertEqual(len(subset), 50)
+        for c in range(10):
+            self.assertEqual({s for s, y, _ in subset if y == c}, set("abc"))
+        metrics = classification_metrics(torch.tensor([[3, 1], [0, 4]]))
+        self.assertEqual(metrics["normal_false_alarm"], 0.25)
+        self.assertAlmostEqual(metrics["macro_f1"], (6/7 + 8/9)/2)
+
+    def test_profile_mismatch(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            (root / "profile.txt").write_text("sam_dd")
+            with self.assertRaises(ValueError), open_data(root):
+                pass
+
     def test_directory_and_archives_use_same_driver_split(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

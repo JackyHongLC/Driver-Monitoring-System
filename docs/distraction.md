@@ -1,6 +1,24 @@
 # MobileNetV3 駕駛分心辨識
 
-第一階段用副駕側拍的 RGB 畫面辨識 State Farm 十種動作，先以未見過的駕駛人做驗證，再用預定安裝位置拍攝的影片檢查視角差異。單幀分類只提供觀測值，警示與解除由預警模組累積時間後決定。
+第一階段用車內側拍 RGB 畫面辨識十種動作，先以未見過的駕駛人做驗證，再用預定安裝位置拍攝的影片檢查視角差異。單幀分類只提供觀測值，警示與解除由預警模組累積時間後決定。
+
+## 跨電腦開發
+
+兩台電腦各自複製專案並建立環境。開發機用 GTX 1060 進行小規模驗證；RTX 4060 用於全量訓練與比較。訓練前在兩台電腦分別執行 `git rev-parse HEAD` 確認程式版本，記錄資料版本、類別表、種子與訓練參數。透過 Git 交換程式及文件，依資料來源授權管理樣本與權重。
+
+### SAM-DD 側拍研究樣本
+
+本次實驗使用 [NTU AutoMan 的 SAM-DD](https://yanghh.io/SAM-DD/) RGB 版本，遵循作者的非商業研究與禁止轉發條款。來源為 Yang 等人，*Quantitative Identification of Driver Distraction: A Weakly Supervised Contrastive Learning Approach*，IEEE T-ITS，2024。類別順序參考 [DriveCLIP 的 SAM-DD 實作](https://github.com/zahid-isu/DriveCLIP/blob/main/notebooks/zero_shot_samdd.ipynb)。
+
+取得作者發布的 RGB ZIP 後，從專案根目錄執行以下指令。先依下節設定 `$python`。已備妥轉換檔可跳過 prepare 指令。
+
+```powershell
+$sample = "$env:LOCALAPPDATA\DriverMonitoring\datasets\sam-small.zip"
+& $python -m training.prepare_sam_dd "D:\data\SAM-DD(RGB).zip" $sample
+& $python -m training.train_distraction --data $sample --profile sam_dd --seed 58 --train-per-class 200 --val-per-class 50 --epochs 5 --fine-tune-epochs 2 --batch-size 8
+```
+
+只取 28 位 Tester 的 side_RGB，按身分切成 22 位訓練、6 位驗證。每類在有該動作的駕駛間平均分配名額，以固定種子抽取每人的一段檔案。Val 資料夾保留。相鄰影格相似，分數僅用於小規模選模。轉換檔含 `profile.txt`，依原始動作順序輸出 sam0 至 sam9，依序為正常駕駛、喝水、左手講電話、右手講電話、左手傳訊息、右手傳訊息、整理頭髮、調整眼鏡、伸手到後座、低頭。推論時依權重內的標籤表解析，部署時將 summary.json 的 codes 和 labels 隨對應 ONNX 保存。
 
 ## 本機執行
 
@@ -18,9 +36,9 @@ py -3.12 -m venv "$env:USERPROFILE\.venvs\driver-monitoring"
 & $python -m pip install -r requirements-distraction.txt
 ```
 
-### 1. 準備與檢查資料
+### 1. 準備與檢查 State Farm 資料
 
-從 [Kaggle 官方資料頁](https://www.kaggle.com/competitions/state-farm-distracted-driver-detection/data) 取得資料。以下兩種方式擇一即可。
+使用前核對 [Kaggle 競賽條款](https://www.kaggle.com/competitions/state-farm-distracted-driver-detection/rules) 的用途和期間限制。具備對應使用權時，可從 [官方資料頁](https://www.kaggle.com/competitions/state-farm-distracted-driver-detection/data) 取得資料。以下兩種方式擇一即可。
 
 - 將單一官方 ZIP 放入 `datasets/State_Farm/`，支援內含 `imgs.zip` 的版本。
 - 解壓後在同一層放置 `driver_imgs_list.csv` 和 `imgs/train/c0/` 至 `imgs/train/c9/`。也支援省略 `imgs/` 這一層。
@@ -34,6 +52,8 @@ py -3.12 -m venv "$env:USERPROFILE\.venvs\driver-monitoring"
 檢查涵蓋 CSV 欄位、重複檔名、所有列的對應檔案及十類分布。訓練與驗證各抽讀一張驗證解碼。按 `subject` 分組，以固定種子 58 留出約 20% 駕駛人做驗證。驗證分數用於選模型，Kaggle 無標籤的 test 影像不參與訓練或選模。
 
 ### 2. 訓練與評估
+
+下方為 State Farm 全量模式。開發機在指令後加 `--train-per-class 200 --val-per-class 50`，先分駕駛人再按類別輪流抽取不同人的影像。SAM-DD 使用前述專用指令。每次最佳結果寫入 `summary.json`，包括 macro F1、逐類召回率與正常駕駛被分為其他類別的比例。這是單幀誤判率，實際警示次數須以時間窗測試。
 
 ```powershell
 & $python -m training.train_distraction --epochs 5 --batch-size 8
@@ -70,9 +90,11 @@ observation = predict_frame(model, frame_bgr, timestamp_ms)
 | `timestamp_ms` | 畫面取得時間，回放影片使用影片時間軸 |
 | `valid` | 是否有可推論的畫面。未偵測到臉由眼嘴模組另行回報 |
 | `class_id`、`label` | 最高分類分數的代碼與中文名稱 |
-| `confidence`、`probabilities` | 最大 softmax 分數及 c0 到 c9 的全部分數 |
+| `confidence`、`probabilities` | 最大 softmax 分數及所用模型的十類分數 |
 
 畫面為 `None` 或空陣列時回傳 `valid=False`，分類欄位均為 `None`。不可將缺幀計為正常駕駛。低信心門檻及警示時間須由預警模組配合實拍結果決定。
+
+下表只適用於 State Farm。
 
 | 代碼 | 行為 | 代碼 | 行為 |
 | --- | --- | --- | --- |

@@ -13,6 +13,14 @@ LABELS = (
     "操作音響", "喝飲料", "伸手到後座", "整理頭髮或化妝", "與乘客交談",
 )
 CODES = tuple(f"c{i}" for i in range(len(LABELS)))
+PROFILES = {
+    "state_farm": (CODES, LABELS),
+    "sam_dd": (
+        tuple(f"sam{i}" for i in range(10)),
+        ("正常駕駛", "喝水", "左手講電話", "右手講電話", "左手傳訊息",
+         "右手傳訊息", "整理頭髮", "調整眼鏡", "伸手到後座", "低頭"),
+    ),
+}
 # Preserve both sides of the frame. Flipping would swap left/right action classes.
 PREPROCESS = transforms.Compose([
     transforms.Resize((224, 224), antialias=True),
@@ -30,9 +38,11 @@ def build_model(pretrained=False):
 
 def load_model(path: Path, device="cpu"):
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
-    if checkpoint["codes"] != CODES or checkpoint["labels"] != LABELS:
+    codes, labels = PROFILES[checkpoint.get("profile", "state_farm")]
+    if checkpoint["codes"] != codes or checkpoint["labels"] != labels:
         raise ValueError("模型類別順序或定義不符，請使用本專案的權重。")
     model = build_model()
+    model.codes, model.labels = codes, labels
     model.load_state_dict(checkpoint["state_dict"])
     return model.to(device).eval()
 
@@ -50,6 +60,8 @@ def predict_frame(model, frame_bgr: np.ndarray | None, timestamp_ms: int):
     batch = PREPROCESS(image).unsqueeze(0).to(next(model.parameters()).device)
     probs = model(batch).softmax(dim=1)[0].tolist()
     index = int(np.argmax(probs))
-    result.update(valid=True, class_id=CODES[index], label=LABELS[index],
-                  confidence=probs[index], probabilities=dict(zip(CODES, probs)))
+    codes = getattr(model, "codes", CODES)
+    labels = getattr(model, "labels", LABELS)
+    result.update(valid=True, class_id=codes[index], label=labels[index],
+                  confidence=probs[index], probabilities=dict(zip(codes, probs)))
     return result
