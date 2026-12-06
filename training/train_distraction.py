@@ -1,0 +1,129 @@
+"""Train a State Farm MobileNetV3-Small classifier from the project root."""
+import argparse
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+from zipfile import BadZipFile
+
+import torch
+from torch import nn
+from torch.utils.data import DataLoader, TensorDataset
+
+from src.distraction.model import CODES, LABELS, build_model
+from training.state_farm import DEFAULT_DATA, open_data
+
+
+@torch.no_grad()
+def extract_features(model, dataset, device, batch_size):
+    """The frozen backbone and deterministic transforms produce identical inputs each epoch."""
+    model.eval()
+    features, labels = [], []
+    loader = DataLoader(dataset, batch_size=batch_size)
+    for step, (images, targets) in enumerate(loader, 1):
+        encoded = model.features(images.to(device))
+        features.append(model.avgpool(encoded).flatten(1).cpu())
+        labels.append(targets)
+        if step % 100 == 0 or step == len(loader):
+            print(f"  encoding {step}/{len(loader)}", flush=True)
+    return TensorDataset(torch.cat(features), torch.cat(labels))
+
+
+def run_epoch(model, loader, device, optimizer=None):
+    training = optimizer is not None
+    model.train(training)
+    confusion = torch.zeros((len(CODES), len(CODES)), dtype=torch.long)
+    loss_total = 0.0
+    criterion = nn.CrossEntropyLoss()
+    with torch.set_grad_enabled(training):
+        for step, (images, targets) in enumerate(loader, 1):
+            images, targets = images.to(device), targets.to(device)
+            if training:
+                optimizer.zero_grad(set_to_none=True)
+            logits = model(images)
+            loss = criterion(logits, targets)
+            if not torch.isfinite(loss):
+                raise FloatingPointError("Loss is not finite. Check the data and learning rate.")
+            if training:
+                loss.backward()
+                optimizer.step()
+            loss_total += loss.item() * len(images)
+            indices = (targets * len(CODES) + logits.argmax(1)).cpu()
+            confusion += torch.bincount(indices, minlength=len(CODES)**2).view_as(confusion)
+            if step % 100 == 0:
+                print(f"  batch {step}/{len(loader)}", flush=True)
+    n = len(loader.dataset)
+    return {"loss": loss_total / n, "accuracy": confusion.diag().sum().item() / n,
+            "confusion": confusion.tolist()}
+
+
+def train(args, train_set, val_set):
+    torch.manual_seed(args.seed)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print("Device:", torch.cuda.get_device_name() if device.type == "cuda" else "CPU", flush=True)
+    model = build_model(pretrained=True).to(device)
+    out = args.output or DEFAULT_DATA.parents[1] / "runs" / "distraction" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    out.mkdir(parents=True, exist_ok=False)
+    print("Run:", out, flush=True)
+    metadata = {
+        "codes": CODES, "labels": LABELS, "seed": args.seed, "batch_size": args.batch_size,
+        "validation_subjects": sorted({s[0] for s in val_set.samples}),
+    }
+    best = out / "best.pt"
+    best_score = (-1.0, float("-inf"))
+    for phase, epochs, lr in [("head", args.epochs, 1e-3), ("fine_tune", args.fine_tune_epochs, 1e-5)]:
+        if not epochs:
+            continue
+        if phase == "head":
+            network = model.classifier
+            train_data = extract_features(model, train_set, device, args.batch_size)
+            val_data = extract_features(model, val_set, device, args.batch_size)
+        else:
+            model.load_state_dict(torch.load(best, map_location="cpu", weights_only=True)["state_dict"])
+            network = model
+            train_data, val_data = train_set, val_set
+        train_loader = DataLoader(train_data, batch_size=args.batch_size, shuffle=True)
+        val_loader = DataLoader(val_data, batch_size=args.batch_size)
+        optimizer = torch.optim.AdamW(network.parameters(), lr=lr)
+        for epoch in range(1, epochs + 1):
+            print(f"{phase} {epoch}/{epochs}", flush=True)
+            training = run_epoch(network, train_loader, device, optimizer)
+            validation = run_epoch(network, val_loader, device)
+            record = {"phase": phase, "epoch": epoch, "train": training, "validation": validation}
+            with (out / "metrics.jsonl").open("a", encoding="utf-8") as log:
+                print(json.dumps(record), file=log)
+            print(f"train={training['accuracy']:.2%} val={validation['accuracy']:.2%} val_loss={validation['loss']:.4f}")
+            score = (validation["accuracy"], -validation["loss"])
+            if score > best_score:
+                torch.save({**metadata, **record, "state_dict": model.state_dict()}, out / "pending.pt")
+                os.replace(out / "pending.pt", best)
+                best_score = score
+    print(f"Best validation accuracy: {best_score[0]:.2%} | {best}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=DEFAULT_DATA, help="Kaggle ZIP or extracted directory")
+    parser.add_argument("--check-only", action="store_true", help="Check paths, split and decode both subsets")
+    parser.add_argument("--seed", type=int, default=58)
+    parser.add_argument("--epochs", type=int, default=5, help="Epochs with frozen backbone")
+    parser.add_argument("--fine-tune-epochs", type=int, default=0)
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--output", type=Path, help="New run directory; defaults to runs/distraction/<time>")
+    args = parser.parse_args()
+    if args.epochs < 1 or args.batch_size < 1 or args.fine_tune_epochs < 0:
+        parser.error("epochs and batch-size must be positive, fine-tune-epochs must be nonnegative")
+    try:
+        with open_data(args.data, args.seed) as (train_set, val_set):
+            if args.check_only:
+                for split in (train_set, val_set):
+                    split[0]
+                print("CSV, file paths, driver split and two image decodes OK")
+                return
+            train(args, train_set, val_set)
+    except (FileNotFoundError, FileExistsError, ValueError, BadZipFile) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

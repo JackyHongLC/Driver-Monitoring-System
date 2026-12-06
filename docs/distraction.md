@@ -1,0 +1,89 @@
+# MobileNetV3 駕駛分心辨識
+
+第一階段用副駕側拍的 RGB 畫面辨識 State Farm 十種動作，先以未見過的駕駛人做驗證，再用預定安裝位置拍攝的影片檢查視角差異。單幀分類只提供觀測值，警示與解除由預警模組累積時間後決定。
+
+## 本機執行
+
+以下 PowerShell 指令從專案根目錄執行。已建立專題環境時，每次開啟 PowerShell 只需要先設定這個變數。
+
+```powershell
+$python = "$env:USERPROFILE\.venvs\driver-monitoring\Scripts\python.exe"
+```
+
+其他電腦首次建立環境時，可使用 Python 3.12。以下安裝範例適用於 Windows 和支援 CUDA 11.8 的 NVIDIA 顯卡。CPU 版本將安裝網址末段的 `cu118` 改為 `cpu`。
+
+```powershell
+py -3.12 -m venv "$env:USERPROFILE\.venvs\driver-monitoring"
+& $python -m pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu118
+& $python -m pip install -r requirements-distraction.txt
+```
+
+### 1. 準備與檢查資料
+
+從 [Kaggle 官方資料頁](https://www.kaggle.com/competitions/state-farm-distracted-driver-detection/data) 取得資料。以下兩種方式擇一即可。
+
+- 將單一官方 ZIP 放入 `datasets/State_Farm/`，支援內含 `imgs.zip` 的版本。
+- 解壓後在同一層放置 `driver_imgs_list.csv` 和 `imgs/train/c0/` 至 `imgs/train/c9/`。也支援省略 `imgs/` 這一層。
+
+```powershell
+& $python -m training.train_distraction --check-only
+```
+
+若使用其他位置，檢查和訓練指令都可加上 `--data "D:\data\state-farm-distracted-driver-detection.zip"`。從雲端磁碟訓練時，先將 ZIP 設為離線可用，或以本機 SSD 的檔案作為輸入。
+
+檢查涵蓋 CSV 欄位、重複檔名、所有列的對應檔案及十類分布。訓練與驗證各抽讀一張驗證解碼。按 `subject` 分組，以固定種子 58 留出約 20% 駕駛人做驗證。驗證分數用於選模型，Kaggle 無標籤的 test 影像不參與訓練或選模。
+
+### 2. 訓練與評估
+
+```powershell
+& $python -m training.train_distraction --epochs 5 --batch-size 8
+```
+
+首次會下載 ImageNet 預訓練權重。預設凍結特徵層，以 AdamW、學習率 0.001 訓練分類層。進度顯示 `encoding` 時會先將每張圖片的特徵計算一次並暫存在記憶體，後續各輪重用這些特徵。若要比較微調效果，在同一訓練指令加上 `--fine-tune-epochs 2`，第二階段會載入第一階段最佳權重，重新讀取影像並以 0.00001 微調全網路。顯示記憶體不足時可把批次降至 4。
+
+每次訓練建立獨立的 `runs/distraction/日期-時間/`。其中 `metrics.jsonl` 逐輪記錄 loss、accuracy 與混淆矩陣（列為真值、欄為預測）。`best.pt` 保留驗證準確率最高的權重，平手時選驗證損失較低者。核對各類召回率和 c0 誤報，尤其注意訓練與驗證的落差。
+
+### 3. 單張推論與匯出
+
+將下列範例路徑換成實際的權重和本機照片。只想看分類結果時可省略 `--export-onnx`。
+
+```powershell
+& $python -m src.distraction "runs/distraction/日期-時間/best.pt" "results/frame.jpg" --export-onnx
+```
+
+同目錄的 `best.onnx` 使用 opset 17，輸入 `image` 為 float32、形狀 [1, 3, 224, 224]。輸出 `logits` 形狀為 [1, 10]，沿類別軸做 softmax 得到分數。匯出時檢查模型結構並用同張照片比對 PyTorch 和 ONNX Runtime 的輸出。Jetson 上需另建 TensorRT FP16 引擎及量測延遲。
+
+## 整合介面提案
+
+```python
+from pathlib import Path
+from src.distraction.model import load_model, predict_frame
+
+model = load_model(Path("weights/distraction.pt"))  # 將選定的 best.pt 複製到此處
+observation = predict_frame(model, frame_bgr, timestamp_ms)
+```
+
+模型只載入一次。傳入 OpenCV 的 uint8 BGR 畫面與單調遞增的毫秒時間戳。程式轉成 RGB、全圖縮放至 224 × 224、除以 255，再按 ImageNet 的平均值與標準差正規化。左右手動作分屬不同類別，影像保持原方向。
+
+| 欄位 | 意義 |
+| --- | --- |
+| `timestamp_ms` | 畫面取得時間，回放影片使用影片時間軸 |
+| `valid` | 是否有可推論的畫面。未偵測到臉由眼嘴模組另行回報 |
+| `class_id`、`label` | 最高分類分數的代碼與中文名稱 |
+| `confidence`、`probabilities` | 最大 softmax 分數及 c0 到 c9 的全部分數 |
+
+畫面為 `None` 或空陣列時回傳 `valid=False`，分類欄位均為 `None`。不可將缺幀計為正常駕駛。低信心門檻及警示時間須由預警模組配合實拍結果決定。
+
+| 代碼 | 行為 | 代碼 | 行為 |
+| --- | --- | --- | --- |
+| c0 | 正常駕駛 | c5 | 操作音響 |
+| c1 | 右手傳訊息 | c6 | 喝飲料 |
+| c2 | 右手講電話 | c7 | 伸手到後座 |
+| c3 | 左手傳訊息 | c8 | 整理頭髮或化妝 |
+| c4 | 左手講電話 | c9 | 與乘客交談 |
+
+## 下一步驗收
+
+1. 用正式資料記錄訓練及驗證駕駛人數、最佳輪次、各類混淆情形。
+2. 使用同一部攝影機的實拍影片，檢查能否同時拍到眼嘴與雙手。比較正常駕駛、持續分心、鏡頭遮擋及缺幀的輸出。
+3. 與預警和 UI 模組確認時間戳、缺失值、顯示名稱及警示解除條件。最後在板端核對相同畫面的類別、分數差異與 FPS。
