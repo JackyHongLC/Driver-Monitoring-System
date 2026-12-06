@@ -70,5 +70,6 @@
 
 - 變更：`training/train_distraction.py` 以駕駛人分組訓練；`src/distraction/model.py` 提供十類推論。操作方式與 c0–c9 對照見 [分心辨識指南](docs/distraction.md)。
 - 介面提案：`predict_frame(model, frame_bgr, timestamp_ms)` 回傳毫秒時間、影像有效性、動作代碼、中文名稱、最高分及全部分數。缺幀時標為無效；臉部是否可見由眼嘴模組獨立處理。
-- 驗證：`python -m unittest discover -s tests -v` 三項通過。另以 50 張合成圖測試 GPU 特徵快取、分類層兩輪、全網微調一輪、權重重載、單圖推論及 ONNX 匯出。單張測試的 logits 最大絕對差為 8.69 × 10⁻⁶。正式資料尚未到位。
+- 驗證：`python -m unittest discover -s tests -v` 三項通過。另以 50 張合成圖測試 GPU 特徵快取、分類層兩輪、全網微調一輪、權重重載、單圖推論及 ONNX 匯出。單張測試的 logits 最大絕對差為 8.69 × 10⁻⁶。含中文及空格的目錄與檔名已測試。
+- 正式 ZIP 路徑及標註檢查通過。訓練 21 人共 18,047 張，驗證 5 人共 4,377 張，兩組各有十類。此項檢查只抽讀兩張圖片，尚未量測正式準確率。
 - 下一步：正式訓練後檢查各類召回率與正常駕駛誤報。請預警與 UI 模組確認低信心、缺幀、時間戳處理，再以同一攝影機的實拍影片測試。
