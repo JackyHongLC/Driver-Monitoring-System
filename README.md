@@ -1,52 +1,29 @@
-# Driver Monitoring System
+# Driver Monitoring System｜駕駛疲勞與分心監測系統
 
-本專題使用 YOLOv8 偵測睜眼、閉眼與打哈欠，使用 MobileNetV3 辨識駕駛分心動作，並將判斷結果整合至預警邏輯與監測介面。
+本專題以車內攝影機影像辨識駕駛的疲勞徵兆與分心行為，目標是在駕駛持續閉眼、頻繁打哈欠或使用手機時，透過監測介面提供即時提醒。
 
-## 準備本機資料
+## 辨識方式
 
-每位組員先複製專案，再於專案根目錄執行以下 PowerShell 指令，建立本機資料夾。
+| 監測項目 | 模型 | 辨識內容 |
+| --- | --- | --- |
+| 疲勞徵兆 | YOLOv8 | 定位眼睛與嘴巴，辨識睜眼、閉眼及打哈欠三種狀態 |
+| 分心行為 | MobileNetV3 | 將車內影像分為正常駕駛及九種分心動作，包含操作手機、講電話與喝水等 |
 
-```powershell
-New-Item -ItemType Directory -Force -Path datasets/State_Farm, datasets/Eyes_Yawning, weights, runs, results
-```
+## 預警與顯示
 
-| 資料夾 | 用途 |
+單張影像中的閉眼可能只是正常眨眼。為了區分短暫動作與持續異常，系統設計採用時間窗，記錄一段時間內的閉眼時長、哈欠次數及分心動作持續時間。當觀察結果達到預警條件時，介面顯示對應的警示，待駕駛恢復正常狀態後再解除。
+
+## 訓練與部署
+
+眼嘴偵測採用 Open/Closed Eyes & Yawning 資料集，分心分類採用 State Farm Distracted Driver Detection 資料集。模型預計在電腦或雲端完成訓練，匯出為 ONNX 格式，再透過 TensorRT FP16 於 Jetson Orin Nano 上執行推論。
+
+## 本機資料配置
+
+以下路徑以專案根目錄為基準。資料集、模型權重與訓練輸出保存在本機，由 `.gitignore` 排除於版本控制之外。
+
+| 路徑 | 內容 |
 | --- | --- |
-| `datasets/State_Farm/` | State Farm 駕駛影像及分類標註 |
-| `datasets/Eyes_Yawning/` | 睜眼、閉眼、打哈欠的影像及 YOLO 標註 |
+| `datasets/Eyes_Yawning/` | 眼嘴影像與 YOLO 標註 |
+| `datasets/State_Farm/` | 駕駛影像與動作分類標註 |
 | `weights/` | 模型權重與部署檔 |
-| `runs/`、`results/` | 訓練紀錄與實驗輸出 |
-
-各自取得資料集，將壓縮檔、解壓後的影像與標註都放在對應的資料夾。Git 會忽略上表中的目錄。程式請以專案根目錄為基準組合路徑，避免寫入個人電腦的磁碟代號。
-
-## 程式分工
-
-| 路徑 | 工作 |
-| --- | --- |
-| `src/fatigue/` | 眼嘴偵測與疲勞判斷 |
-| `src/distraction/` | 分心動作分類 |
-| `src/warning/` | 事件時間窗及預警規則 |
-| `src/ui/` | 即時監測介面與視覺化 |
-| `training/`、`configs/` | 訓練腳本及可共用的設定 |
-| `docs/` | 測試方法與專題文件 |
-
-## 協作流程
-
-每項工作從最新的 `main` 開一個分支。以下以分心辨識為例。
-
-```powershell
-git switch main
-git pull --ff-only
-git switch -c feature/distraction
-```
-
-完成修改後，檢查暫存清單，再提交並推送分支。
-
-```powershell
-git add src/distraction
-git diff --cached --name-only
-git commit -m "新增分心辨識功能"
-git push -u origin feature/distraction
-```
-
-在 GitHub 建立合併到 `main` 的 Pull Request，註明修改內容與測試方式，請組員確認後合併。
+| `runs/`、`results/` | 訓練紀錄與實驗結果 |
