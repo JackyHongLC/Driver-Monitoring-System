@@ -1,0 +1,9 @@
+names:
+- closed_eye
+- open_eye
+- yawning
+nc: 3
+path: C:\Users\tiffa\.cache\kagglehub\datasets\aryansharma8911\open-closed-eyes-and-yawning-labelled\versions\1\merged_dataset
+test: test/images
+train: train/images
+val: val/images
