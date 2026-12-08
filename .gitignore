@@ -23,6 +23,8 @@
 *.onnx
 *.onnx.json
 *.engine
+*.engine.json
+*.engine.log
 *.ckpt
 *.safetensors
 /runs/

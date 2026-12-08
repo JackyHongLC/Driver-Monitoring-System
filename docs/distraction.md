@@ -133,7 +133,29 @@ python3 -m src.distraction.jetson --report results/jetson.json
 | `l4t_release`、`packages` | 分開列出 Jetson Linux 和可查到的已安裝套件。缺少 [JetPack 套件](https://docs.nvidia.com/jetson/jetpack/install-setup/index.html)版本時保留未知。 |
 | `trtexec` | 從 PATH 或 `/usr/src/tensorrt/bin/` 尋找工具。若說明列出版本，保留原始版本字串。若缺少 `--fp16`，先核對版本。依 [NVIDIA 遷移指南](https://docs.nvidia.com/deeplearning/tensorrt/11.5.0/api/migration/tensorrt-10x-to-11x-trtexec.html)，TensorRT 11 已移除此選項，需另行選擇精度轉換方式。 |
 
-接著核對第 5 節的模型與清單，在目標環境建置引擎。使用第 4 節相同樣本和前處理，比對最高分類及分數差異。另測暖機後的推論延遲、含攝影機與前處理的端到端延遲、FPS 和掉幀。
+### 7. 在目標板建置 TensorRT 引擎
+
+準備第 5 節的 ONNX 和同名清單。以下以 SAM-DD 為例，State Farm 請改用 `--profile state_farm`。先執行檢查，核對來源雜湊、類別表、板型及 `environment.review`。
+
+```sh
+python3 -m src.distraction.build_engine weights/best.onnx --profile sam_dd
+```
+
+預設只核對清單和本機工具。板型資訊不足時請自行確認執行位置，程式會保留環境提醒。確認後加上 `--build` 和一個尚未存在的輸出目錄。
+
+```sh
+python3 -m src.distraction.build_engine weights/best.onnx --profile sam_dd --build results/orin-run-01
+```
+
+工具要求 `trtexec` 支援 `--fp16`，並依本機說明選用 `--skipInference` 或舊版 `--buildOnly`。缺少選項就停止。版本差異見 [NVIDIA 命令遷移表](https://docs.nvidia.com/deeplearning/tensorrt/latest/api/migration/tensorrt-8x-to-10x-trtexec.html)。
+
+| 本機檔案 | 用途 |
+| --- | --- |
+| `model.engine` | 本次建置的引擎。換板或更換執行環境時重新建置。 |
+| `model.engine.json` | 核對來源與引擎的 SHA-256、類別順序、前處理、環境和建置選項。 |
+| `model.engine.log` | 查看建置過程。失敗時先查看紀錄，修正後換新目錄重跑。 |
+
+請確認程式成功結束且引擎和清單齊全。這一步允許 TensorRT 選用 FP16，尚未核對各層實際精度或推論結果。接著用第 4 節相同樣本和前處理比對分類與分數，另測暖機後的推論延遲、端到端延遲、FPS 和掉幀。
 
 ## 用錄影測試分心分類
 

@@ -54,7 +54,9 @@ def inspect_trtexec():
     # Only count option definitions. A removed option can still be mentioned in prose.
     options = re.findall(r"^\s*(--[\w-]+)(?=[=\s]|$)", result.stdout, re.MULTILINE)
     version = re.search(r"\[TensorRT (v[\d.]+)\]", result.stdout)
-    return {"status": "help_read", "banner_version": version.group(1) if version else None,
+    build_only = next((flag for flag in ("--skipInference", "--buildOnly") if flag in options), None)
+    return {"status": "help_read", "binary": binary, "build_only_flag": build_only,
+            "banner_version": version.group(1) if version else None,
             "flags": {flag: flag in options for flag in BUILD_FLAGS}}
 
 
@@ -79,6 +81,8 @@ def inspect_environment():
         missing = [flag for flag, present in tool["flags"].items() if not present]
         if missing:
             review.append("目前建置方式需要的選項未列出，請核對 TensorRT 版本與用法，包括 " + ", ".join(missing))
+        if not tool["build_only_flag"]:
+            review.append("找不到只建置引擎的 --skipInference 或 --buildOnly 選項。")
     return {
         "system": system, "machine": machine, "python": platform.python_version(),
         "device_tree_model": model or None, "module_ids": modules,

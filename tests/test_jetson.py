@@ -10,7 +10,8 @@ from src.distraction import jetson
 
 
 HELP = ("TensorRT.trtexec [TensorRT v100300]\n"
-        "  --onnx=<file>  Input\n  --saveEngine=<file>  Output\n  --fp16  Allow FP16\n")
+        "  --onnx=<file>  Input\n  --saveEngine=<file>  Output\n  --fp16  Allow FP16\n"
+        "  --skipInference  Build only\n")
 
 
 class JetsonTest(unittest.TestCase):
@@ -48,6 +49,13 @@ class JetsonTest(unittest.TestCase):
         data = self.inspect(help_text=HELP.replace("--fp16  Allow FP16", "Removed --fp16\n  --fp16Extra"))
         self.assertFalse(data["trtexec"]["flags"]["--fp16"])
         self.assertIn("--fp16", data["review"][0])
+
+    def test_build_only_option_depends_on_local_help(self):
+        legacy = self.inspect(help_text=HELP.replace("--skipInference", "--buildOnly"))
+        self.assertEqual(legacy["trtexec"]["build_only_flag"], "--buildOnly")
+        missing = self.inspect(help_text=HELP.replace("--skipInference", "--other"))
+        self.assertIsNone(missing["trtexec"]["build_only_flag"])
+        self.assertTrue(missing["review"])
 
     def test_missing_or_broken_tool_is_unknown(self):
         with patch.object(jetson.shutil, "which", return_value=None):

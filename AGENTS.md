@@ -29,7 +29,7 @@
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可用[單幀範例](docs/distraction-examples.json)或[錄影回放](src/distraction/replay.py)交接 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
 | 預警 `src/warning/` | 已建目錄 | 與兩個辨識模組確認時間、缺失值與事件定義 |
 | 監測介面 `src/ui/` | 已建目錄 | 確認預警狀態、顯示文字及解除方式 |
-| 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已有小樣本 GPU 訓練紀錄、ONNX 比對和[板端環境檢查](src/distraction/jetson.py) | 待取得板端版本，完成正式權重、實拍與 Jetson FP16 比對 |
+| 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已有小樣本 GPU 訓練紀錄、ONNX 比對和[引擎建置工具](src/distraction/build_engine.py) | 待取得板端版本，在實機建置並比對正式模型輸出 |
 
 ## 跨模組約定
 
@@ -114,3 +114,9 @@
 - 新增只用 Python 標準函式庫的檢查工具。記錄裝置樹模組編號、Jetson Linux、可查到的套件與 `trtexec` 選項。分心輸出與 ONNX 清單格式維持相容。
 - Windows CPU、Python 3.11 執行 `python -m unittest discover -s tests -v`，24 項通過。板型與工具選項使用模擬資料。另以 `python -S -m src.distraction.jetson` 檢查本機，正確列出非目標平台與缺少工具，回傳 1。
 - 接上目標板後執行 `python3 -m src.distraction.jetson --report results/jetson.json`，依[分心辨識指南](docs/distraction.md)核對環境，再選擇引擎建置方式。本次未取得實機報告，尚未建立引擎或量測板端推論。
+
+### 2026-12-09｜TensorRT 引擎建置工具｜feature/distraction｜待實機
+
+- 依[分心辨識指南第 7 節](docs/distraction.md#7-在目標板建置-tensorrt-引擎)核對 ONNX 清單與本機工具。指定 `--build` 才會執行建置。每次使用新目錄保存引擎、來源與環境紀錄、命令輸出。單幀介面維持相容。
+- Windows CPU、Python 3.11 執行 `python -m unittest discover -s tests -v`，29 項通過。以模擬工具測試兩種建置選項、錯誤來源、失敗或空輸出及舊檔保護。
+- 尚無實機引擎、各層精度或效能證據。接手時在目標板核對版本和正式模型，建置後先以同批樣本比對分類及分數，再量測延遲與 FPS。
