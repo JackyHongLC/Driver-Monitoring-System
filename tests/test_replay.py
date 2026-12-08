@@ -11,6 +11,7 @@ import numpy as np
 import torch
 
 from src.distraction.model import PROFILES, build_model
+from src.distraction.demo import observations, prepare
 from src.distraction.replay import main, replay
 
 
@@ -121,3 +122,10 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual([r["class_id"] for r in rows], ["sam1"] * 3)
         self.assertEqual(rows[0]["label"], "喝水")
         self.assertEqual(tuple(rows[0]["probabilities"]), codes)
+        demo = prepare(observations(self.output), example=False)
+        self.assertEqual(demo["profile"], "sam_dd")
+        self.assertEqual(demo["labels"][1], "喝水")
+        self.assertEqual(demo["frames"][0][1][1], rows[0]["confidence"])
+        mixed = [next(observations(None)), rows[1]]
+        with self.assertRaisesRegex(ValueError, "類別表"):
+            prepare(mixed, example=False)

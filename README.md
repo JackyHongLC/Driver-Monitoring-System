@@ -20,9 +20,13 @@
 
 ## 沒有攝影機或權重也能開始
 
-預警和介面可先讀取[三筆分心範例](docs/distraction-examples.json)，依序測試正常、右手傳訊息和缺幀。這些是合成輸入，單筆分心不代表已達警示門檻。缺幀時顯示資料不可用，避免沿用上一筆動作。
+在專案根目錄執行下列命令，用瀏覽器開啟產生的 `results/example.html`。只需要 Python 標準函式庫。
 
-有分心權重和錄影時，可依[錄影回放步驟](docs/distraction.md#用錄影測試分心分類)產生同樣欄位的 JSONL。預警和介面可以重播同一段結果，不必各自開啟攝影機。
+```sh
+python -m src.distraction.demo --output results/example.html
+```
+
+按兩次「下一筆」，依序查看正常駕駛、右手傳訊息和影像不可用。這[三筆合成範例](docs/distraction-examples.json)供預警和介面測試交接，缺幀時會清空分類。已有權重與錄影時，可改用[自己的回放紀錄展示](docs/distraction.md#課程展示)。
 
 要訓練、推論或換電腦，請看[分心辨識指南](docs/distraction.md)。要調整共用欄位，請一起更新範例和對應測試，並在交接註明受影響的模組。
 

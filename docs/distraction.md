@@ -222,6 +222,20 @@ python3 -m src.distraction.benchmark_engine results/orin-run-01/model.engine res
 
 沒有有效影格，或讀到的幀數少於影片宣告值時，程式會報錯。部分解碼器無法提供可靠的總幀數，也可能略過損壞的影格，不能據此精確統計掉幀。此工具只測錄影分類，未開啟攝影機，也不決定警示門檻。
 
+## 課程展示
+
+沒有權重時，依 [README](../README.md#沒有攝影機或權重也能開始)產生合成範例。已有上一節的錄影推論結果時，執行下列命令，再用瀏覽器開啟 `results/drive.html`。重跑請換新檔名。
+
+```sh
+python -m src.distraction.demo results/drive.jsonl --output results/drive.html
+```
+
+1. 先說明資料來源。內建範例標示為合成資料，自行提供的 JSONL 會標示為來源未驗證的本機紀錄。展示錄影結果時，一併記下程式提交、模型版本和回放參數。
+2. 拖動滑桿逐筆查看毫秒時間、最高分類與前三名分數。按「下一次分類變化」可跳過重複分類，停在動作或有效性改變的位置。分數高低無法直接說明分類是否正確。
+3. 遇到無效觀測時確認分數已清空。無效筆數包含回放插入的中斷標記。頁面只展示分心輸出，警示時機仍待預警模組整合。
+
+產生器會核對時間順序、類別與分數。State Farm 和 SAM-DD 紀錄請分開展示。HTML 可離線開啟，內含各筆時間與分類分數，請依授權留在本機。程式入口是 `src/distraction/demo.py`，版面在同目錄的 `demo.html` 範本。
+
 ## 給預警和介面模組
 
 下列欄位是目前 `predict_frame` 的輸出。跨模組的警示門檻與解除規則仍待確認。沒有模型時可在專案根目錄用 Python 讀取[合成範例](distraction-examples.json)，將每筆 `observation` 傳給自己的函式。範例使用 State Farm 類別表，分數僅供測試。
