@@ -38,9 +38,13 @@ def manifest_path(model):
 
 
 def manifest(model, profile):
+    return model_spec(sha256(model), profile)
+
+
+def model_spec(onnx_sha256, profile):
     codes, labels = PROFILES[profile]
     return {
-        "schema": 1, "onnx_sha256": sha256(model), "opset": OPSET,
+        "schema": 1, "onnx_sha256": onnx_sha256, "opset": OPSET,
         "profile": profile, "codes": list(codes), "labels": list(labels),
         "input": {"name": "image", "shape": [1, 3, *SIZE], "dtype": "float32",
                   "layout": "NCHW", "color": "RGB", "resize": "full_frame_bilinear_antialias",

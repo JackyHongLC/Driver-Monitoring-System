@@ -32,7 +32,7 @@ def compare_logits(reference, exported, codes):
 
 
 @torch.inference_mode()
-def compare(checkpoint, onnx_path, images):
+def compare(checkpoint, onnx_path, images, bundle=None):
     paths = sorted((p for p in images.rglob("*") if p.is_file()
                     and p.suffix.lower() in {".jpg", ".jpeg", ".png"}), key=lambda p: p.as_posix())
     if not paths:
@@ -43,6 +43,8 @@ def compare(checkpoint, onnx_path, images):
     if session.get_modelmeta().custom_metadata_map.get("distraction.profile") != model.profile:
         raise ValueError("ONNX 內嵌的類別表與權重不符，請核對或重新匯出")
 
+    if bundle is not None:
+        bundle.mkdir(parents=True, exist_ok=False)
     rows = []
     for path in paths:
         raw = path.read_bytes()
@@ -55,8 +57,11 @@ def compare(checkpoint, onnx_path, images):
         reference = model(sample).numpy()
         exported = session.run([spec["output"]["name"]], {spec["input"]["name"]: tensor})[0]
         row = compare_logits(reference, exported, model.codes)
+        payload = tensor.astype("<f4", copy=False).tobytes()
+        if bundle is not None:
+            (bundle / f"{len(rows):06d}.f32").write_bytes(payload)
         rows.append({"image_sha256": hashlib.sha256(raw).hexdigest(),
-                     "input_sha256": hashlib.sha256(tensor.astype("<f4", copy=False).tobytes()).hexdigest(),
+                     "input_sha256": hashlib.sha256(payload).hexdigest(),
                      **row})
 
     matches = sum(r["torch_class"] == r["onnx_class"] for r in rows)
@@ -78,13 +83,16 @@ def main():
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("onnx", type=Path)
     parser.add_argument("images", type=Path, help="Local directory of JPG, JPEG or PNG images")
-    parser.add_argument("--report", type=Path, help="Save a new UTF-8 JSON report")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--report", type=Path, help="Save a new UTF-8 JSON report")
+    output.add_argument("--bundle", type=Path, help="New private directory for Jetson inputs and reference.json")
     args = parser.parse_args()
     try:
-        report = compare(args.checkpoint, args.onnx, args.images)
-        if args.report:
-            args.report.parent.mkdir(parents=True, exist_ok=True)
-            with args.report.open("x", encoding="utf-8") as stream:
+        report = compare(args.checkpoint, args.onnx, args.images, args.bundle)
+        destination = args.bundle / "reference.json" if args.bundle else args.report
+        if destination:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with destination.open("x", encoding="utf-8") as stream:
                 json.dump(report, stream, indent=2, allow_nan=False)
                 stream.write("\n")
     except (OSError, ValueError) as error:

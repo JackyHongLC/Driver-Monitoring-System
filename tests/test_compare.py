@@ -4,6 +4,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import onnx
@@ -12,6 +13,7 @@ import torch
 
 from src.distraction.__main__ import export_onnx
 from src.distraction.compare import compare, compare_logits
+from src.distraction.compare_engine import compare_engine
 from src.distraction.deployment import PROFILES, manifest, manifest_path, sha256
 from src.distraction.model import build_model, load_model
 
@@ -64,6 +66,31 @@ class CompareTest(unittest.TestCase):
             self.assertEqual(data["checkpoint_sha256"], sha256(checkpoint))
             self.assertEqual(data["onnx_sha256"], sha256(exported))
             self.assertNotIn(images.name, json.dumps(data, ensure_ascii=False))
+
+            bundle = root / "board inputs"
+            subprocess.run(command[:-2] + ["--bundle", str(bundle)], capture_output=True, check=True)
+            transferred = json.loads((bundle / "reference.json").read_text(encoding="utf-8"))
+            self.assertEqual(transferred, data)
+            for index, row in enumerate(data["samples"]):
+                tensor = bundle / f"{index:06d}.f32"
+                self.assertEqual(tensor.stat().st_size, 3 * 224 * 224 * 4)
+                self.assertEqual(sha256(tensor), row["input_sha256"])
+            with self.assertRaises(FileExistsError):
+                compare(checkpoint, exported, images, bundle)
+
+            # Feed the real desktop files to the board reader. Only the engine is simulated.
+            engine = root / "model.engine"
+            engine.write_bytes(b"fixture")
+            manifest_path(engine).write_text(json.dumps({
+                "engine_sha256": sha256(engine), "source": manifest(exported, "sam_dd"),
+            }), encoding="utf-8")
+            logits = [row["onnx_logits"] for row in transferred["samples"]]
+            with patch("src.distraction.compare_engine.inspect_environment",
+                       return_value={"trtexec": {"binary": "trtexec"}}), patch(
+                    "src.distraction.compare_engine.run_sample", side_effect=logits):
+                result = compare_engine(engine, bundle)
+            self.assertEqual(result["top1_matches"], 2)
+            self.assertEqual(result["reference_sha256"], sha256(bundle / "reference.json"))
 
             with torch.no_grad():
                 model.classifier[-1].bias[2] = 4

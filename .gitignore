@@ -25,6 +25,7 @@
 *.engine
 *.engine.json
 *.engine.log
+*.f32
 *.ckpt
 *.safetensors
 /runs/

@@ -157,6 +157,32 @@ python3 -m src.distraction.build_engine weights/best.onnx --profile sam_dd --bui
 
 請確認程式成功結束且引擎和清單齊全。這一步允許 TensorRT 選用 FP16，尚未核對各層實際精度或推論結果。接著用第 4 節相同樣本和前處理比對分類與分數，另測暖機後的推論延遲、端到端延遲、FPS 和掉幀。
 
+### 8. 用相同輸入比對 ONNX 和 TensorRT
+
+在電腦端執行下列命令。這會一併完成第 4 節的比對，請用新的輸出目錄。
+
+```powershell
+& $python -m src.distraction.compare weights/best.pt weights/best.onnx results/check-images --bundle results/board-inputs
+```
+
+確認成功結束且 `reference.json` 的 `passed` 為 `true`，再私下將整個 `results/board-inputs/` 複製到板端相同位置。每個 `.f32` 都是已做前處理的單張影像，可還原畫面。請先確認授權允許換機使用，並將輸入和報告留在 Git 之外。
+
+板端只需 Python 標準函式庫和 `trtexec`。請只載入可信的本機引擎，保留第 7 節的同名清單。重跑時換新報告檔名。
+
+```sh
+python3 -m src.distraction.compare_engine results/orin-run-01/model.engine results/board-inputs --report results/engine-compare.json
+```
+
+工具核對模型來源、類別順序、引擎和每筆輸入的 SHA-256，逐張記錄分類及分數差異。讀取格式參考 [NVIDIA 的輸出範例程式](https://github.com/NVIDIA/TensorRT/blob/release/10.3/samples/common/sampleReporting.cpp#L452-L473)。
+
+| 結束碼 | 如何判讀 |
+| --- | --- |
+| 0 | 每張最高分類相同。仍需檢視 logits 和機率的最大絕對差，FP16 容許差異待確認。 |
+| 1 | 有分類不同。報告仍會保存，可按輸入雜湊對照兩端分數。 |
+| 2 | 輸入、清單、工具執行或報告寫入有誤，先查看錯誤訊息。 |
+
+這一步直接重用張量，每張都重新啟動工具。板端影像前處理、真實分類準確率、暖機後延遲和 FPS 需分別測試。
+
 ## 用錄影測試分心分類
 
 在已安裝 `requirements-distraction.txt` 的電腦上，將獲授權的影片放入 `results/`。舊環境若缺 OpenCV，請更新專題相依套件。以下指令在 CPU 上讀取本機影片，將每筆觀測寫進新的 UTF-8 JSONL 檔。影片和結果請留在本機。
