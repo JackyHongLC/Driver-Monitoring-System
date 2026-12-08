@@ -14,6 +14,7 @@
 | 觸發或解除警示 | `src/warning/` 待實作 | 根據持續時間判斷狀態、原因及事件起訖 |
 | 畫面、聲音、事件紀錄 | `src/ui/` 待實作 | 顯示辨識與警示結果，保存事件時間和原因 |
 | 分心模型部署 | [匯出](src/distraction/__main__.py) · [多張比對](src/distraction/compare.py) · [換機核對](src/distraction/deployment.py) | ONNX、同名 JSON 清單與本機比對報告。Jetson Orin Nano 的 TensorRT FP16 推論待實測 |
+| Jetson 環境 | [板端檢查](src/distraction/jetson.py) · [操作說明](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 不需要模型即可記錄模組編號、套件版本和 TensorRT 命令選項 |
 
 設計上由主迴圈讀取一次影像。模型描述單幀看到的行為，預警模組決定何時警示，介面依判斷結果顯示。調整眨眼容許時間時，只需改預警規則。調整警示文字時，只需改介面。
 

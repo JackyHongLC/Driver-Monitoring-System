@@ -117,9 +117,23 @@ python3 -m src.distraction.deployment weights/best.onnx --profile sam_dd
 
 核對工具只使用 Python 標準函式庫。成功時印出清單，請與來源電腦的雜湊及類別表比對。缺檔、模型雜湊不符、指定類別表不符或清單規格不符時，程式以非零狀態結束。若傳輸或匯出中斷，請重新取得完整的一對檔案。工具信任來源清單，不解析 ONNX 圖或執行推論。
 
-### 6. Jetson Orin Nano 待驗證項目
+### 6. 在 Jetson Orin Nano 檢查環境
 
-先記錄板型、JetPack 和 TensorRT 版本，再在目標環境建置 FP16 引擎。使用同一批獲授權樣本和相同前處理，逐筆比較電腦端 PyTorch、ONNX 與板端的最高分類、分數差異和易混淆類別。另測暖機後的推論延遲、含攝影機與前處理的端到端延遲、FPS 和掉幀。檔案核對成功只表示傳輸與清單檢查通過，板端結果須另外記錄。
+在板子的專案根目錄執行下列指令。只需 Python 3 標準函式庫，不必先帶入權重或安裝電腦端訓練套件。程式讀取本機系統資訊和 `trtexec --help`，不安裝套件、不開攝影機，也不建立引擎。
+
+```sh
+python3 -m src.distraction.jetson --report results/jetson.json
+```
+
+報告留在本機。重跑請換新檔名，或省略 `--report` 只看終端機。回傳 1 時先看 `review` 列出的項目。回傳 0 表示找到目標平台的裝置樹資訊、Jetson Linux 版本及預計使用的命令選項。仍需另外測試 GPU 與模型。
+
+| 欄位 | 怎麼看 |
+| --- | --- |
+| `module_ids` | 用裝置樹中的模組編號對照 [NVIDIA 模組表](https://docs.nvidia.com/jetson/archives/r36.4.4/DeveloperGuide/IN/QuickStart.html#jetson-modules-and-configurations)。Orin NX 也能使用 Nano 載板。若編號缺漏或矛盾，請核對實體模組。 |
+| `l4t_release`、`packages` | 分開列出 Jetson Linux 和可查到的已安裝套件。缺少 [JetPack 套件](https://docs.nvidia.com/jetson/jetpack/install-setup/index.html)版本時保留未知。 |
+| `trtexec` | 從 PATH 或 `/usr/src/tensorrt/bin/` 尋找工具。若說明列出版本，保留原始版本字串。若缺少 `--fp16`，先核對版本。依 [NVIDIA 遷移指南](https://docs.nvidia.com/deeplearning/tensorrt/11.5.0/api/migration/tensorrt-10x-to-11x-trtexec.html)，TensorRT 11 已移除此選項，需另行選擇精度轉換方式。 |
+
+接著核對第 5 節的模型與清單，在目標環境建置引擎。使用第 4 節相同樣本和前處理，比對最高分類及分數差異。另測暖機後的推論延遲、含攝影機與前處理的端到端延遲、FPS 和掉幀。
 
 ## 用錄影測試分心分類
 

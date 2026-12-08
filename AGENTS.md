@@ -29,7 +29,7 @@
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可用[單幀範例](docs/distraction-examples.json)或[錄影回放](src/distraction/replay.py)交接 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
 | 預警 `src/warning/` | 已建目錄 | 與兩個辨識模組確認時間、缺失值與事件定義 |
 | 監測介面 `src/ui/` | 已建目錄 | 確認預警狀態、顯示文字及解除方式 |
-| 訓練與部署 `training/`、`configs/`、`src/distraction/` | 分心模型已有小樣本 GPU 訓練紀錄，可核對 ONNX 清單並逐張比對分數 | 正式權重批次比對、全量訓練、實拍驗證與 Jetson FP16 比對待完成 |
+| 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已有小樣本 GPU 訓練紀錄、ONNX 比對和[板端環境檢查](src/distraction/jetson.py) | 待取得板端版本，完成正式權重、實拍與 Jetson FP16 比對 |
 
 ## 跨模組約定
 
@@ -108,3 +108,9 @@
 - 依[錄影回放步驟](docs/distraction.md#用錄影測試分心分類)更新電腦端 OpenCV 相依套件。輸出 JSONL 每行沿用單幀格式，取圖失敗時清空分類。可選擇在長時間間隔加一筆無效觀測。這項設定尚待預警模組確認。
 - Windows CPU、Python 3.11、OpenCV 4.13 執行 `python -m unittest discover -s tests -v`，18 項通過。以未訓練模型和三幀合成 MJPEG 錄影驗證 0、100、200 毫秒輸出。另以模擬擷取測試缺幀、恢復、時間倒退、提前結束與既有檔案保護。
 - 本次未使用正式權重、實拍影像、攝影機或 Jetson。疲勞分支 `ddbda15` 仍自行開啟攝影機。整合前應沿用同一來源的影格與時間，先用獲授權錄影核對兩個模型，再測預警。
+
+### 2026-12-09｜Jetson 環境檢查｜feature/distraction｜待實機
+
+- 新增只用 Python 標準函式庫的檢查工具。記錄裝置樹模組編號、Jetson Linux、可查到的套件與 `trtexec` 選項。分心輸出與 ONNX 清單格式維持相容。
+- Windows CPU、Python 3.11 執行 `python -m unittest discover -s tests -v`，24 項通過。板型與工具選項使用模擬資料。另以 `python -S -m src.distraction.jetson` 檢查本機，正確列出非目標平台與缺少工具，回傳 1。
+- 接上目標板後執行 `python3 -m src.distraction.jetson --report results/jetson.json`，依[分心辨識指南](docs/distraction.md)核對環境，再選擇引擎建置方式。本次未取得實機報告，尚未建立引擎或量測板端推論。
