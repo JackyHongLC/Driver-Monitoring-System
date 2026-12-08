@@ -183,6 +183,26 @@ python3 -m src.distraction.compare_engine results/orin-run-01/model.engine resul
 
 這一步直接重用張量，每張都重新啟動工具。板端影像前處理、真實分類準確率、暖機後延遲和 FPS 需分別測試。
 
+### 9. 量測引擎延遲與 FPS
+
+先核對第 8 節的分類和分數。在目標板上使用同一個可信引擎與輸入目錄，指定新的結果目錄。
+
+```sh
+python3 -m src.distraction.benchmark_engine results/orin-run-01/model.engine results/board-inputs --output results/orin-bench-01
+```
+
+程式核對引擎與第一張輸入 `000000.f32`，只啟動一次 `trtexec`，每次推論一張，重複使用同一份輸入。預設暖機 1000 毫秒，要求量測 10 秒，可用 `--warmup-ms` 和 `--seconds` 調整。請以報告的實際筆數和時間為準。
+
+成功後讀取 `summary.json`。原始計時在 `times.json`，工具輸出在 `trtexec.log`。換機比較時核對模型、輸入雜湊、板型、工具版本，另記錄供電模式、散熱與背景負載。檔案留在本機。
+
+| 欄位 | 怎麼看 |
+| --- | --- |
+| `engine_fps` | 暖機後的推論筆數除以實際經過秒數。從第一筆開始傳入算到最後一筆傳回，包含多筆工作重疊的情況。 |
+| `timings_ms.computeMs` | GPU 計算時間。各時間欄位都列出平均、最大值與線性插值的 P50、P95、P99。 |
+| `timings_ms.latencyMs` | 每筆傳入、計算、傳回所花時間的總和。兩個傳輸分項為 `h2dMs` 和 `d2hMs`。 |
+
+計時格式依 [NVIDIA TensorRT 10.3 的匯出程式](https://github.com/NVIDIA/TensorRT/blob/release/10.3/samples/common/sampleReporting.cpp#L291-L340)，已排除暖機。若版本或輸出不同，請先核對原始紀錄。展示時將這組數字標為「單一分心引擎」。攝影機取像、前處理、疲勞偵測、預警與顯示都在量測範圍外，整合後另測整機延遲、FPS 和掉幀。
+
 ## 用錄影測試分心分類
 
 在已安裝 `requirements-distraction.txt` 的電腦上，將獲授權的影片放入 `results/`。舊環境若缺 OpenCV，請更新專題相依套件。以下指令在 CPU 上讀取本機影片，將每筆觀測寫進新的 UTF-8 JSONL 檔。影片和結果請留在本機。

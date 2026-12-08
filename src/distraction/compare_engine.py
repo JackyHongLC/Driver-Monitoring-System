@@ -47,8 +47,7 @@ def run_sample(binary, engine, payload, spec):
     return scores(outputs[0].get("values"), len(spec["codes"]))
 
 
-def compare_engine(engine, bundle):
-    engine = engine.resolve()
+def load_reference(engine, bundle):
     receipt = json.loads(manifest_path(engine).read_text(encoding="utf-8"))
     raw = (bundle / "reference.json").read_bytes()
     reference = json.loads(raw)
@@ -68,6 +67,25 @@ def compare_engine(engine, bundle):
     if (reference.get("passed") is not True or not isinstance(samples, list)
             or not samples or len(samples) != reference.get("count")):
         raise ValueError("需要完整且已通過 PyTorch 與 ONNX 比對的樣本")
+    return receipt, samples, hashlib.sha256(raw).hexdigest()
+
+
+def read_input(bundle, index, sample, spec):
+    if not isinstance(sample, dict) or sample.get("within_tolerance") is not True:
+        raise ValueError(f"第 {index + 1} 筆電腦端比對未通過")
+    path = bundle / f"{index:06d}.f32"
+    payload = path.read_bytes()
+    if (len(payload) != 4 * math.prod(spec["input"]["shape"])
+            or hashlib.sha256(payload).hexdigest() != sample.get("input_sha256")):
+        raise ValueError(f"{path.name} 的大小或 SHA-256 不符")
+    return payload
+
+
+def compare_engine(engine, bundle):
+    engine = engine.resolve()
+    receipt, samples, reference_hash = load_reference(engine, bundle)
+    spec = receipt["source"]
+    codes = spec["codes"]
     environment = inspect_environment()
     binary = environment["trtexec"].get("binary")
     if not binary:
@@ -76,17 +94,11 @@ def compare_engine(engine, bundle):
 
     rows = []
     for index, sample in enumerate(samples):
-        if not isinstance(sample, dict) or sample.get("within_tolerance") is not True:
-            raise ValueError(f"第 {index + 1} 筆電腦端比對未通過")
-        path = bundle / f"{index:06d}.f32"
-        payload = path.read_bytes()
-        if (len(payload) != 4 * math.prod(spec["input"]["shape"])
-                or hashlib.sha256(payload).hexdigest() != sample.get("input_sha256")):
-            raise ValueError(f"{path.name} 的大小或 SHA-256 不符")
+        payload = read_input(bundle, index, sample, spec)
         expected = scores(sample.get("onnx_logits"), len(codes))
         label = codes[expected.index(max(expected))]
         if label != sample.get("onnx_class") or label != sample.get("torch_class"):
-            raise ValueError(f"{path.name} 的參考分類不一致")
+            raise ValueError(f"第 {index + 1} 筆參考分類不一致")
         actual = run_sample(binary, engine, payload, spec)
         rows.append({
             "image_sha256": sample["image_sha256"], "input_sha256": sample["input_sha256"],
@@ -98,8 +110,8 @@ def compare_engine(engine, bundle):
     if sha256(engine) != receipt["engine_sha256"]:
         raise ValueError("比對期間引擎檔已變更")
     return {
-        "profile": profile, "codes": codes, "onnx_sha256": digest,
-        "engine_sha256": receipt["engine_sha256"], "reference_sha256": hashlib.sha256(raw).hexdigest(),
+        "profile": spec["profile"], "codes": codes, "onnx_sha256": spec["onnx_sha256"],
+        "engine_sha256": receipt["engine_sha256"], "reference_sha256": reference_hash,
         "environment_check": environment, "count": len(rows),
         "top1_matches": sum(row["onnx_class"] == row["engine_class"] for row in rows),
         "max_logit_diff": max(row["max_logit_diff"] for row in rows),

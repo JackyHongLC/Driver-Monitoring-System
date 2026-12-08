@@ -29,7 +29,7 @@
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可用[單幀範例](docs/distraction-examples.json)或[錄影回放](src/distraction/replay.py)交接 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
 | 預警 `src/warning/` | 已建目錄 | 與兩個辨識模組確認時間、缺失值與事件定義 |
 | 監測介面 `src/ui/` | 已建目錄 | 確認預警狀態、顯示文字及解除方式 |
-| 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已有小樣本 GPU 訓練紀錄、ONNX 比對、[引擎建置](src/distraction/build_engine.py)和[同批輸入比對](src/distraction/compare_engine.py)工具 | 待實機建置、核對正式模型分數及量測延遲 |
+| 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已有小樣本 GPU 訓練紀錄、ONNX 比對及[板端建置、比對與量測步驟](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 待實機建置、核對正式模型分數及量測延遲 |
 
 ## 跨模組約定
 
@@ -126,3 +126,9 @@
 - 依[分心辨識指南第 8 節](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)，電腦端用 `compare --bundle` 保存輸入，板端用 `compare_engine` 對照 ONNX。單幀介面及既有部署清單格式不變。
 - Windows CPU、Python 3.11 執行 `python -m unittest discover -s tests -v`，32 項通過。用合成影像實跑 PyTorch 和 ONNX，模擬 TensorRT 核對換機讀取、分類差異、檔案損壞及工具失敗。
 - 待取得正式模型、可跨裝置使用的樣本與 Orin Nano，實測分數差異，再量測暖機後延遲和 FPS。輸入可還原影像，請勿上傳。
+
+### 2026-12-09｜單一分心引擎效能量測｜feature/distraction｜待實機
+
+- [第 9 節](docs/distraction.md#9-量測引擎延遲與-fps)新增 `benchmark_engine` 命令。與分數比對共用引擎及輸入核對，保留原始時間、延遲分布和吞吐量。既有單幀與換機格式不變。
+- Windows CPU、Python 3.11 執行 `python -m unittest discover -s tests -v`，38 項通過。以合成時間測試重疊傳輸、百分位和異常資料，模擬工具執行、檔案變更與失敗處理。
+- 尚無 Orin Nano、正式模型及授權樣本的實測數字。接手時先完成第 6 至 8 節，再量測引擎。整合後另測取像到顯示的延遲與掉幀。
