@@ -8,24 +8,13 @@ from torch import nn
 from torchvision import transforms
 from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
 
-LABELS = (
-    "正常駕駛", "右手傳訊息", "右手講電話", "左手傳訊息", "左手講電話",
-    "操作音響", "喝飲料", "伸手到後座", "整理頭髮或化妝", "與乘客交談",
-)
-CODES = tuple(f"c{i}" for i in range(len(LABELS)))
-PROFILES = {
-    "state_farm": (CODES, LABELS),
-    "sam_dd": (
-        tuple(f"sam{i}" for i in range(10)),
-        ("正常駕駛", "喝水", "左手講電話", "右手講電話", "左手傳訊息",
-         "右手傳訊息", "整理頭髮", "調整眼鏡", "伸手到後座", "低頭"),
-    ),
-}
+from .deployment import CODES, LABELS, MEAN, PROFILES, SIZE, STD
+
 # Preserve both sides of the frame. Flipping would swap left/right action classes.
 PREPROCESS = transforms.Compose([
-    transforms.Resize((224, 224), antialias=True),
+    transforms.Resize(SIZE, interpolation=transforms.InterpolationMode.BILINEAR, antialias=True),
     transforms.ToTensor(),
-    transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+    transforms.Normalize(MEAN, STD),
 ])
 
 
@@ -38,11 +27,12 @@ def build_model(pretrained=False):
 
 def load_model(path: Path, device="cpu"):
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
-    codes, labels = PROFILES[checkpoint.get("profile", "state_farm")]
+    profile = checkpoint.get("profile", "state_farm")
+    codes, labels = PROFILES[profile]
     if checkpoint["codes"] != codes or checkpoint["labels"] != labels:
         raise ValueError("模型類別順序或定義不符，請使用本專案的權重。")
     model = build_model()
-    model.codes, model.labels = codes, labels
+    model.profile, model.codes, model.labels = profile, codes, labels
     model.load_state_dict(checkpoint["state_dict"])
     return model.to(device).eval()
 

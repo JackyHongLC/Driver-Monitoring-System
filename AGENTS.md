@@ -25,7 +25,7 @@
 | 分心分類 `src/distraction/` | MobileNetV3-Small 已用 SAM-DD 側拍小樣本完成跨駕駛驗證 | 依權重分辨 sam 與 c 代碼，測試實拍影片與預警 |
 | 預警 `src/warning/` | 已建目錄 | 與兩個辨識模組確認時間、缺失值與事件定義 |
 | 監測介面 `src/ui/` | 已建目錄 | 確認預警狀態、顯示文字及解除方式 |
-| 訓練與部署 `training/`、`configs/` | 分心模型已完成小樣本 GPU 訓練及 ONNX 比對 | RTX 4060 全量訓練、實拍驗證與 Jetson FP16 比對待完成 |
+| 訓練與部署 `training/`、`configs/`、`src/distraction/deployment.py` | 分心模型已有小樣本 GPU 訓練紀錄，ONNX 可附清單跨機核對 | 全量訓練、實拍驗證與 Jetson FP16 比對待完成 |
 
 ## 跨模組約定
 
@@ -79,3 +79,10 @@
 - 新增按駕駛人分組後的分層抽樣、兩套類別表、混淆矩陣衍生指標及 [SAM-DD 重製方法](docs/distraction.md)。State Farm 已做檔案結構和分組檢查。課程研究的小規模訓練採 NTU SAM-DD 的側拍樣本。
 - 驗證：五項測試通過。GTX 1060 上分類層五輪、微調兩輪，最優模型重載後的驗證混淆矩陣與原始紀錄相同。十類各抽一張的 PyTorch 與 ONNX 預測一致。完整權重和逐輪數據只保存在本機。
 - 提案：依 checkpoint 解析 sam0–sam9 或 c0–c9。兩組的 0 均為正常駕駛，其餘編號意義不同。預警與介面應保留代碼前綴，缺幀時不沿用上一筆預測。待驗證實拍視角及 Jetson 延遲。
+
+### 2026-12-08｜分心分類與部署｜feature/distraction｜待整合
+
+- 匯出時將類別表名稱寫入 ONNX，另產生含 SHA-256、類別順序與前處理規格的 JSON。換機時照[分心辨識指南](docs/distraction.md)核對兩檔。原有單幀輸出欄位維持相容。
+- Windows CPU 執行 `python -m unittest discover -s tests -v`，10 項通過。涵蓋兩套類別表、檔案不符、無第三方套件的核對指令，以及中文路徑匯出。未訓練模型與一筆合成輸入的 PyTorch、ONNX Runtime logits 最大絕對差約 9.31 × 10⁻¹⁰。
+- 本次使用 Python 3.11、PyTorch 2.12、ONNX 1.21、ONNX Runtime 1.28，未重測需求檔指定版本。沿用 opset 17 的 TorchScript 匯出器，在本次環境有棄用警告。
+- 下一步以正式權重及固定樣本批次比對，記錄各類差異。此工作目錄未備正式資料與權重，另一台電腦及 Jetson 實機尚未驗證。

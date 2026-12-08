@@ -4,6 +4,22 @@
 
 ## 跨電腦開發
 
+本功能合併前請使用 `feature/distraction`。首次下載可執行下列指令。
+
+```sh
+git clone -b feature/distraction https://github.com/JackyHongLC/Driver-Monitoring-System.git
+cd Driver-Monitoring-System
+```
+
+已下載時先用 `git status` 確認自己的修改已保存，再執行以下指令。若兩台電腦各有新提交，快轉會停止，請保留兩邊的工作並比對提交。
+
+```sh
+git fetch origin
+git switch feature/distraction
+git pull --ff-only
+git rev-parse HEAD
+```
+
 兩台電腦各自複製專案並建立環境。開發機用 GTX 1060 進行小規模驗證；RTX 4060 用於全量訓練與比較。訓練前在兩台電腦分別執行 `git rev-parse HEAD` 確認程式版本，記錄資料版本、類別表、種子與訓練參數。透過 Git 交換程式及文件，依資料來源授權管理樣本與權重。
 
 ### SAM-DD 側拍研究樣本
@@ -72,6 +88,24 @@ py -3.12 -m venv "$env:USERPROFILE\.venvs\driver-monitoring"
 ```
 
 同目錄的 `best.onnx` 使用 opset 17，輸入 `image` 為 float32、形狀 [1, 3, 224, 224]。輸出 `logits` 形狀為 [1, 10]，沿類別軸做 softmax 得到分數。匯出時檢查模型結構並用同張照片比對 PyTorch 和 ONNX Runtime 的輸出。Jetson 上需另建 TensorRT FP16 引擎及量測延遲。
+
+### 4. 把分心模型帶到另一台電腦或 Jetson
+
+匯出會在同一目錄產生 `best.onnx` 和 `best.onnx.json`。ONNX 內記錄 `distraction.profile`。JSON 依輸出順序列出代碼和中文名稱，另記錄模型 SHA-256、輸入輸出規格及正規化數值。舊匯出若缺少清單，請用原始權重重新匯出。例子中 `sam1` 是喝水，`c1` 是右手傳訊息，不能只看數字。
+
+1. 在來源電腦確認類別表與訓練紀錄一致。另行記下程式提交編號、模型 SHA-256 和資料集名稱。
+2. 依授權透過私人管道將兩個檔案一起複製到目標電腦的 `weights/`。更名時保留 `.onnx` 與 `.onnx.json` 的對應。兩個檔案均由 Git 忽略。
+3. 在專案根目錄核對。以下以 Linux 上的 SAM-DD 為例。Windows 可將 `python3` 換成 `python`，State Farm 則用 `--profile state_farm`。
+
+```sh
+python3 -m src.distraction.deployment weights/best.onnx --profile sam_dd
+```
+
+核對工具只使用 Python 標準函式庫。成功時印出清單，請與來源電腦的雜湊及類別表比對。缺檔、模型雜湊不符、指定類別表不符或清單規格不符時，程式以非零狀態結束。若傳輸或匯出中斷，請重新取得完整的一對檔案。工具信任來源清單，不解析 ONNX 圖或執行推論。
+
+### 5. Jetson Orin Nano 待驗證項目
+
+先記錄板型、JetPack 和 TensorRT 版本，再在目標環境建置 FP16 引擎。使用同一批獲授權樣本和相同前處理，逐筆比較電腦端 PyTorch、ONNX 與板端的最高分類、分數差異和易混淆類別。另測暖機後的推論延遲、含攝影機與前處理的端到端延遲、FPS 和掉幀。檔案核對成功只表示傳輸與清單檢查通過，板端結果須另外記錄。
 
 ## 整合介面提案
 

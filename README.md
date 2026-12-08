@@ -15,6 +15,8 @@
 
 ## 訓練與部署
 
+分心分類的訓練、ONNX 匯出和換機核對步驟見[分心辨識指南](docs/distraction.md)。請依權重選擇 State Farm 或 SAM-DD 的類別表。
+
 眼嘴偵測採用 Open/Closed Eyes & Yawning 資料集，分心分類採用 State Farm Distracted Driver Detection 資料集。模型預計在電腦或雲端完成訓練，匯出為 ONNX 格式，再透過 TensorRT FP16 於 Jetson Orin Nano 上執行推論。
 
 ## 本機資料配置
