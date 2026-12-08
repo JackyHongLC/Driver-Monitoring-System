@@ -8,6 +8,14 @@
 *.tar.gz
 *.tgz
 
+# Keep local driving recordings out of the public repository.
+*.avi
+*.mp4
+*.m4v
+*.mov
+*.mkv
+*.webm
+
 # Model weights, exports and generated training outputs
 /weights/
 *.pt

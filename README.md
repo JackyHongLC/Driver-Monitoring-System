@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 讀取攝影機或影片 | 共用主迴圈待整合 | 同一張原圖與拍攝時間，讓兩個模型各自做前處理 |
 | 眼嘴偵測 | [疲勞分支的攝影機範例](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/src/webcam_test.py)，規劃放在 `src/fatigue/` | YOLOv8 眼嘴框、類別與分數，單幀回傳格式待確認 |
-| 分心分類 | [單幀推論](src/distraction/model.py) · [訓練](training/train_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
+| 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [訓練](training/train_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
 | 觸發或解除警示 | `src/warning/` 待實作 | 根據持續時間判斷狀態、原因及事件起訖 |
 | 畫面、聲音、事件紀錄 | `src/ui/` 待實作 | 顯示辨識與警示結果，保存事件時間和原因 |
 | 分心模型部署 | [匯出](src/distraction/__main__.py) · [多張比對](src/distraction/compare.py) · [換機核對](src/distraction/deployment.py) | ONNX、同名 JSON 清單與本機比對報告。Jetson Orin Nano 的 TensorRT FP16 推論待實測 |
@@ -20,6 +20,8 @@
 ## 沒有攝影機或權重也能開始
 
 預警和介面可先讀取[三筆分心範例](docs/distraction-examples.json)，依序測試正常、右手傳訊息和缺幀。這些是合成輸入，單筆分心不代表已達警示門檻。缺幀時顯示資料不可用，避免沿用上一筆動作。
+
+有分心權重和錄影時，可依[錄影回放步驟](docs/distraction.md#用錄影測試分心分類)產生同樣欄位的 JSONL。預警和介面可以重播同一段結果，不必各自開啟攝影機。
 
 要訓練、推論或換電腦，請看[分心辨識指南](docs/distraction.md)。要調整共用欄位，請一起更新範例和對應測試，並在交接註明受影響的模組。
 

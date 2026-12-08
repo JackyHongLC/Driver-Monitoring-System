@@ -26,7 +26,7 @@
 | 模組與路徑 | 目前進度 | 下一步或依賴 |
 | --- | --- | --- |
 | 疲勞偵測 `src/fatigue/` | 已建目錄 | 確認 YOLOv8 睜眼、閉眼、哈欠的類別對照與輸出格式 |
-| 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，提供[單幀範例](docs/distraction-examples.json) | 用實拍影片測試，與預警確認低信心和缺幀處理 |
+| 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可用[單幀範例](docs/distraction-examples.json)或[錄影回放](src/distraction/replay.py)交接 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
 | 預警 `src/warning/` | 已建目錄 | 與兩個辨識模組確認時間、缺失值與事件定義 |
 | 監測介面 `src/ui/` | 已建目錄 | 確認預警狀態、顯示文字及解除方式 |
 | 訓練與部署 `training/`、`configs/`、`src/distraction/` | 分心模型已有小樣本 GPU 訓練紀錄，可核對 ONNX 清單並逐張比對分數 | 正式權重批次比對、全量訓練、實拍驗證與 Jetson FP16 比對待完成 |
@@ -102,3 +102,9 @@
 - [多張比對工具](src/distraction/compare.py)逐張比較 PyTorch 與 ONNX Runtime，記錄模型、影像、輸入張量的雜湊和兩組分數。執行方式見[分心辨識指南](docs/distraction.md)。單幀輸出與部署清單格式維持相容。
 - Windows CPU、Python 3.11、PyTorch 2.12、ONNX Runtime 1.28 執行 `python -m unittest discover -s tests -v`，14 項通過。未訓練模型對兩張合成影像的最高分類均一致。刻意改動權重後兩張均不一致，工具回傳失敗。另測空目錄、損壞影像和錯誤類別表。匯出器仍有棄用警告。
 - 此處缺正式權重與授權樣本，尚未量測實拍準確率或 Jetson 效能。下一步在有權重的電腦保存固定樣本比對報告，供板端核對。
+
+### 2026-12-09｜分心錄影回放｜feature/distraction｜待整合
+
+- 依[錄影回放步驟](docs/distraction.md#用錄影測試分心分類)更新電腦端 OpenCV 相依套件。輸出 JSONL 每行沿用單幀格式，取圖失敗時清空分類。可選擇在長時間間隔加一筆無效觀測。這項設定尚待預警模組確認。
+- Windows CPU、Python 3.11、OpenCV 4.13 執行 `python -m unittest discover -s tests -v`，18 項通過。以未訓練模型和三幀合成 MJPEG 錄影驗證 0、100、200 毫秒輸出。另以模擬擷取測試缺幀、恢復、時間倒退、提前結束與既有檔案保護。
+- 本次未使用正式權重、實拍影像、攝影機或 Jetson。疲勞分支 `ddbda15` 仍自行開啟攝影機。整合前應沿用同一來源的影格與時間，先用獲授權錄影核對兩個模型，再測預警。
