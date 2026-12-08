@@ -107,7 +107,20 @@ python3 -m src.distraction.deployment weights/best.onnx --profile sam_dd
 
 先記錄板型、JetPack 和 TensorRT 版本，再在目標環境建置 FP16 引擎。使用同一批獲授權樣本和相同前處理，逐筆比較電腦端 PyTorch、ONNX 與板端的最高分類、分數差異和易混淆類別。另測暖機後的推論延遲、含攝影機與前處理的端到端延遲、FPS 和掉幀。檔案核對成功只表示傳輸與清單檢查通過，板端結果須另外記錄。
 
-## 整合介面提案
+## 給預警和介面模組
+
+下列欄位是目前 `predict_frame` 的輸出。跨模組的警示門檻與解除規則仍待確認。沒有模型時可在專案根目錄用 Python 讀取[合成範例](distraction-examples.json)，將每筆 `observation` 傳給自己的函式。範例使用 State Farm 類別表，分數僅供測試。
+
+```python
+import json
+from pathlib import Path
+
+for observation in json.loads(Path("docs/distraction-examples.json").read_text(encoding="utf-8")):
+    action = observation["label"] if observation["valid"] else "影像中斷"
+    print(observation["timestamp_ms"], action)
+```
+
+接上實際模型時，改由以下函式取得同樣格式的資料。
 
 ```python
 from pathlib import Path

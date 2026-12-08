@@ -1,5 +1,6 @@
 """Synthetic fixtures for data leakage, label order and camera input regressions."""
 import io
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -80,6 +81,31 @@ class DistractionTest(unittest.TestCase):
                 f.write("\np9,c0,0_0.jpg")
             with self.assertRaises(ValueError), open_data(root):
                 pass
+
+    def test_shared_examples_match_predict_frame(self):
+        path = Path(__file__).resolve().parents[1] / "docs" / "distraction-examples.json"
+        examples = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual([row["class_id"] for row in examples], ["c0", "c1", None])
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+
+        class FixedScores(torch.nn.Module):
+            def __init__(self, scores):
+                super().__init__()
+                values = torch.tensor([scores[code] for code in CODES])
+                self.logits = torch.nn.Parameter(values.log().unsqueeze(0))
+
+            def forward(self, batch):
+                return self.logits
+
+        for row in examples:
+            if not row["valid"]:
+                self.assertEqual(predict_frame(None, None, row["timestamp_ms"]), row)
+                continue
+            model = FixedScores(row["probabilities"])
+            actual = predict_frame(model, frame, row["timestamp_ms"])
+            actual["confidence"] = round(actual["confidence"], 6)
+            actual["probabilities"] = {k: round(v, 6) for k, v in actual["probabilities"].items()}
+            self.assertEqual(actual, row)
 
     def test_bgr_order_and_missing_observation(self):
         class Stub(torch.nn.Module):
