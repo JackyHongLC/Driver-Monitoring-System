@@ -13,7 +13,7 @@
 | 分心分類 | [單幀推論](src/distraction/model.py) · [訓練](training/train_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
 | 觸發或解除警示 | `src/warning/` 待實作 | 根據持續時間判斷狀態、原因及事件起訖 |
 | 畫面、聲音、事件紀錄 | `src/ui/` 待實作 | 顯示辨識與警示結果，保存事件時間和原因 |
-| 分心模型部署 | [匯出](src/distraction/__main__.py) · [換機核對](src/distraction/deployment.py) | ONNX 與同名 JSON 清單。Jetson Orin Nano 的 TensorRT FP16 推論待實測 |
+| 分心模型部署 | [匯出](src/distraction/__main__.py) · [多張比對](src/distraction/compare.py) · [換機核對](src/distraction/deployment.py) | ONNX、同名 JSON 清單與本機比對報告。Jetson Orin Nano 的 TensorRT FP16 推論待實測 |
 
 設計上由主迴圈讀取一次影像。模型描述單幀看到的行為，預警模組決定何時警示，介面依判斷結果顯示。調整眨眼容許時間時，只需改預警規則。調整警示文字時，只需改介面。
 

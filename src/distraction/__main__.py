@@ -9,7 +9,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from .deployment import OPSET, PROFILES, SIZE, manifest, manifest_path
+from .deployment import LOGIT_TOLERANCE, OPSET, PROFILES, SIZE, manifest, manifest_path
 from .model import PREPROCESS, load_model, predict_frame
 
 
@@ -38,7 +38,7 @@ def export_onnx(model, sample, destination):
             raise ValueError("ONNX 輸出與類別數或資料型別不符")
         if not np.isfinite(expected).all() or not np.isfinite(logits).all():
             raise ValueError("模型輸出包含非有限值")
-        np.testing.assert_allclose(logits, expected, rtol=1e-4, atol=1e-4)
+        np.testing.assert_allclose(logits, expected, rtol=LOGIT_TOLERANCE, atol=LOGIT_TOLERANCE)
         data = manifest(pending, profile)
         manifest_path(pending).write_text(
             json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

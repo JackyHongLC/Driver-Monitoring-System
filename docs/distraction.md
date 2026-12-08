@@ -89,7 +89,21 @@ py -3.12 -m venv "$env:USERPROFILE\.venvs\driver-monitoring"
 
 同目錄的 `best.onnx` 使用 opset 17，輸入 `image` 為 float32、形狀 [1, 3, 224, 224]。輸出 `logits` 形狀為 [1, 10]，沿類別軸做 softmax 得到分數。匯出時檢查模型結構並用同張照片比對 PyTorch 和 ONNX Runtime 的輸出。Jetson 上需另建 TensorRT FP16 引擎及量測延遲。
 
-### 4. 把分心模型帶到另一台電腦或 Jetson
+### 4. 在電腦上用同一批影像比對 PyTorch 和 ONNX
+
+將一組固定、獲授權的影像放到 `results/check-images/`，盡量涵蓋各類動作。工具會讀取子目錄內所有 JPG、JPEG、PNG。以下假設原權重、匯出檔與清單都在 `weights/`。
+
+```powershell
+& $python -m src.distraction.compare weights/best.pt weights/best.onnx results/check-images --report results/compare.json
+```
+
+程式先核對清單、模型雜湊和內嵌類別表，再將每張影像只做一次前處理，交給兩個 CPU 模型。終端機會列出比對張數、最高分類相同的張數，以及 logits 和機率的最大絕對差。省略 `--report` 可只看摘要。報告檔名已存在時請換新名稱。
+
+- 每張最高分類都相同，且每個 logit 的絕對差都不超過 `0.0001 + 0.0001 × |PyTorch 值|`，才會回傳 0。結果不一致時回傳 1，仍可查看逐張報告。沒有影像、解碼失敗或模型不符時會報錯。
+- 換機時先比對兩個模型的 SHA-256，再依 `image_sha256` 找相同照片。若 `input_sha256` 不同，先核對解碼與前處理。它是縮放、正規化後 NCHW 張量的小端序 float32 位元組雜湊。報告依 `codes` 順序保存兩組 logits，留在本機供後續板端比對。
+- 這項檢查衡量匯出前後的一致性。辨識準確率需另外使用有標註的跨駕駛驗證集評估。
+
+### 5. 把分心模型帶到另一台電腦或 Jetson
 
 匯出會在同一目錄產生 `best.onnx` 和 `best.onnx.json`。ONNX 內記錄 `distraction.profile`。JSON 依輸出順序列出代碼和中文名稱，另記錄模型 SHA-256、輸入輸出規格及正規化數值。舊匯出若缺少清單，請用原始權重重新匯出。例子中 `sam1` 是喝水，`c1` 是右手傳訊息，不能只看數字。
 
@@ -103,7 +117,7 @@ python3 -m src.distraction.deployment weights/best.onnx --profile sam_dd
 
 核對工具只使用 Python 標準函式庫。成功時印出清單，請與來源電腦的雜湊及類別表比對。缺檔、模型雜湊不符、指定類別表不符或清單規格不符時，程式以非零狀態結束。若傳輸或匯出中斷，請重新取得完整的一對檔案。工具信任來源清單，不解析 ONNX 圖或執行推論。
 
-### 5. Jetson Orin Nano 待驗證項目
+### 6. Jetson Orin Nano 待驗證項目
 
 先記錄板型、JetPack 和 TensorRT 版本，再在目標環境建置 FP16 引擎。使用同一批獲授權樣本和相同前處理，逐筆比較電腦端 PyTorch、ONNX 與板端的最高分類、分數差異和易混淆類別。另測暖機後的推論延遲、含攝影機與前處理的端到端延遲、FPS 和掉幀。檔案核對成功只表示傳輸與清單檢查通過，板端結果須另外記錄。
 

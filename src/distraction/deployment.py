@@ -22,6 +22,7 @@ SIZE = (224, 224)
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
 OPSET = 17
+LOGIT_TOLERANCE = 1e-4
 
 
 def sha256(path):
