@@ -1,6 +1,8 @@
 """State Farm CSV + train images, from directories or a Kaggle ZIP."""
 import csv
+import hashlib
 import io
+import json
 import random
 import shutil
 import tempfile
@@ -12,7 +14,7 @@ from zipfile import ZipFile
 from PIL import Image
 from torch.utils.data import Dataset
 
-from src.distraction.model import CODES, PREPROCESS
+from src.distraction.model import CODES, PREPROCESS, PROFILES
 
 DEFAULT_DATA = Path(__file__).resolve().parents[1] / "datasets" / "State_Farm"
 CSV_NAME = "driver_imgs_list.csv"
@@ -26,11 +28,46 @@ class DriverImages(Dataset):
     def __len__(self):
         return len(self.samples)
 
+    def open_file(self, index):
+        path = self.samples[index][2]
+        return self.archive.open(path) if self.archive else path.open("rb")
+
     def __getitem__(self, index):
-        _, target, path = self.samples[index]
-        source = self.archive.open(path) if self.archive else path.open("rb")
-        with source, Image.open(source) as image:
+        target = self.samples[index][1]
+        with self.open_file(index) as source, Image.open(source) as image:
             return PREPROCESS(image.convert("RGB")), target
+
+
+def check_split(train, validation, profile):
+    """Identify the selected examples in loader order, independent of ZIP layout."""
+    codes, labels = PROFILES[profile]
+    digest = hashlib.sha256()
+
+    def include(fields):
+        line = json.dumps(fields, ensure_ascii=True, separators=(",", ":"))
+        digest.update((line + "\n").encode("ascii"))
+
+    include([1, profile, codes, labels])
+    report = {"version": 1, "profile": profile}
+    train_drivers = {s[0] for s in train.samples}
+    if any(s[0] in train_drivers for s in validation.samples):
+        raise ValueError("訓練與驗證有相同駕駛人，請檢查分組。")
+    train_images = set()
+    for name, dataset in (("train", train), ("validation", validation)):
+        counts = dict.fromkeys(codes, 0)
+        for index, (subject, target, path) in enumerate(dataset.samples):
+            with dataset.open_file(index) as source:
+                image_hash = hashlib.sha256(source.read()).hexdigest()
+            if name == "train":
+                train_images.add(image_hash)
+            elif image_hash in train_images:
+                raise ValueError(f"驗證第 {index + 1} 張與訓練影像內容完全相同，請檢查資料來源。")
+            counts[codes[target]] += 1
+            include([name, subject, codes[target], Path(path).name, image_hash])
+        report[name] = {"drivers": len({s[0] for s in dataset.samples}),
+                        "images": len(dataset), "per_class": counts}
+    report["sha256"] = digest.hexdigest()
+    return report
 
 
 def read_rows(stream):
@@ -62,7 +99,6 @@ def split_by_driver(samples, seed):
         counts = [0] * len(CODES)
         for _, target, _ in group:
             counts[target] += 1
-        print(f"{title}: {len(group)} images, {len(set(s[0] for s in group))} drivers, c0-c9: {counts}")
         if 0 in counts:
             raise ValueError(f"{title} 缺少類別，請檢查資料完整性或更換 --seed。")
     return train, val
@@ -158,5 +194,4 @@ def open_data(path, seed=58, train_limit=None, val_limit=None, profile="state_fa
         train, val = split_by_driver(samples, seed)
         train = balanced_subset(train, train_limit, seed)
         val = balanced_subset(val, val_limit, seed)
-        print(f"Selected train={len(train)}, validation={len(val)}")
         yield DriverImages(train, archive), DriverImages(val, archive)

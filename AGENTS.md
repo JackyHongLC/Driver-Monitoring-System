@@ -29,7 +29,7 @@
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可[離線展示](docs/distraction.md#課程展示)單幀範例或錄影回放結果 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
 | 預警 `src/warning/` | 已建目錄 | 與兩個辨識模組確認時間、缺失值與事件定義 |
 | 監測介面 `src/ui/` | 已建目錄 | 確認預警狀態、顯示文字及解除方式 |
-| 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已有小樣本 GPU 訓練紀錄、ONNX 比對及[板端建置、比對與量測步驟](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 待實機建置、核對正式模型分數及量測延遲 |
+| 訓練與部署 `training/`、`configs/`、`src/distraction/` | 可[核對換機後的樣本分組](docs/distraction.md#1-準備與檢查-state-farm-資料)，已有小樣本 GPU 訓練紀錄、ONNX 比對及[板端量測步驟](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 待正式資料驗證、實機建置與量測 |
 
 ## 跨模組約定
 
@@ -138,3 +138,9 @@
 - 執行 `python -m src.distraction.demo --output results/example.html`，開啟產生的檔案看合成範例。也能讀取既有回放 JSONL。沿用原單幀欄位與類別表，未變更其他模組。
 - Windows CPU、Python 3.11 執行 `python -m unittest discover -s tests -v`，43 項通過，包含合成錄影輸出、兩種分類表和異常資料。另以 Chrome 檢查桌面與 390 像素寬度，確認切換、滑桿和缺幀清除。
 - 尚待授權實拍錄影與正式權重。下次以同一段錄影確認各模組的時間與無效觀測。此展示未驗證警示、整機效能或 Jetson 部署。
+
+### 2026-12-09｜訓練與驗證資料換機核對｜feature/distraction｜可供交接
+
+- `python -m training.train_distraction --check-only` 現在輸出 JSON。以相同資料選項加上 `--expect-split` 和原機雜湊即可核對。新版 `best.pt` 和 `summary.json` 保存抽樣後的分組統計、雜湊與設定輪數。既有單幀輸出不變。
+- Windows CPU、Python 3.11 執行 `python -m unittest discover -s tests -v`，45 項通過。合成資料在目錄、ZIP、巢狀 ZIP 的分割雜湊一致，跨組相同影像與雜湊不符會被攔下。另以隨機初始化模型訓練分類層一輪並重載權重。
+- 尚未用兩台實體電腦重跑正式資料。接手時先核對分組，再記錄各類召回率、macro F1 和正常駕駛單幀誤報率。

@@ -1,18 +1,20 @@
 """Synthetic fixtures for data leakage, label order and camera input regressions."""
 import io
 import json
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import numpy as np
 import torch
 from PIL import Image
 
-from src.distraction.model import CODES, LABELS, predict_frame
-from training.state_farm import balanced_subset, open_data
-from training.train_distraction import classification_metrics
+from src.distraction.model import CODES, LABELS, build_model, load_model, predict_frame
+from training.state_farm import balanced_subset, check_split, open_data
+from training.train_distraction import classification_metrics, main
 
 
 def make_fixture(root):
@@ -70,8 +72,67 @@ class DistractionTest(unittest.TestCase):
                     self.assertEqual((len(train), len(val)), (40, 10))
                     self.assertEqual(tuple(val[0][0].shape), (3, 224, 224))
                     self.assertEqual({s[1] for s in val.samples}, set(range(10)))
-                    splits.append(b)
+                    splits.append(check_split(train, val, "state_farm"))
             self.assertTrue(all(s == splits[0] for s in splits))
+            self.assertEqual(splits[0]["train"]["drivers"], 4)
+            self.assertEqual(splits[0]["validation"]["per_class"], dict.fromkeys(CODES, 1))
+
+    def test_split_tracks_order_labels_and_bytes_after_sampling(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            with open_data(root, train_limit=2, val_limit=1) as (train, val):
+                report = check_split(train, val, "state_farm")
+                self.assertEqual(report["train"]["images"], 20)
+                self.assertNotIn(".jpg", json.dumps(report))
+                original = report["sha256"]
+                sam = check_split(train, val, "sam_dd")
+                self.assertNotEqual(sam["sha256"], original)
+                self.assertEqual(sam["train"]["per_class"]["sam1"], 2)
+                train.samples.reverse()
+                self.assertNotEqual(check_split(train, val, "state_farm")["sha256"], original)
+                train.samples.reverse()
+                image = val.samples[0][2]
+                Image.new("RGB", (64, 48), "white").save(image)
+                self.assertNotEqual(check_split(train, val, "state_farm")["sha256"], original)
+                image.write_bytes(train.samples[0][2].read_bytes())
+                with self.assertRaisesRegex(ValueError, "影像內容完全相同"):
+                    check_split(train, val, "state_farm")
+                with self.assertRaisesRegex(ValueError, "相同駕駛人"):
+                    check_split(train, train, "state_farm")
+
+    def test_split_check_blocks_mismatch_and_survives_training(self):
+        with TemporaryDirectory() as tmp, torch.random.fork_rng(devices=[]):
+            root = Path(tmp)
+            make_fixture(root)
+            output = root / "run"
+            args = ["train", "--data", str(root), "--train-per-class", "1",
+                    "--epochs", "1", "--batch-size", "10", "--output", str(output)]
+            with patch("sys.argv", args + ["--check-only"]), redirect_stdout(io.StringIO()) as stream:
+                main()
+            report = json.loads(stream.getvalue())
+            self.assertEqual(len(report["sha256"]), 64)
+            self.assertFalse(output.exists())
+            with patch("sys.argv", args + ["--expect-split", "0" * 64]), redirect_stderr(io.StringIO()) as err:
+                with patch("training.train_distraction.train") as train, self.assertRaises(SystemExit):
+                    main()
+                train.assert_not_called()
+            self.assertIn("SHA-256", err.getvalue())
+            self.assertFalse(output.exists())
+
+            # Run one CPU epoch on synthetic images without downloading pretrained weights.
+            with patch("sys.argv", args + ["--expect-split", report["sha256"]]), \
+                    patch("torch.cuda.is_available", return_value=False), \
+                    patch("training.train_distraction.build_model", return_value=build_model()), \
+                    redirect_stdout(io.StringIO()):
+                main()
+            summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["split"], report)
+            self.assertEqual(summary["epochs"], 1)
+            self.assertEqual(summary["fine_tune_epochs"], 0)
+            checkpoint = output / "best.pt"
+            self.assertEqual(torch.load(checkpoint, weights_only=True)["split"], report)
+            self.assertEqual(load_model(checkpoint).profile, "state_farm")
 
     def test_duplicate_photo_rejected(self):
         with TemporaryDirectory() as tmp:

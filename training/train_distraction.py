@@ -1,4 +1,4 @@
-"""Train a State Farm MobileNetV3-Small classifier from the project root."""
+"""Train a State Farm or SAM-DD MobileNetV3-Small classifier from the project root."""
 import argparse
 import json
 import os
@@ -11,7 +11,7 @@ from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from src.distraction.model import CODES, PROFILES, build_model
-from training.state_farm import DEFAULT_DATA, open_data
+from training.state_farm import DEFAULT_DATA, check_split, open_data
 
 
 @torch.no_grad()
@@ -68,7 +68,7 @@ def run_epoch(model, loader, device, optimizer=None):
             "confusion": confusion.tolist(), **classification_metrics(confusion)}
 
 
-def train(args, train_set, val_set):
+def train(args, train_set, val_set, split):
     torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print("Device:", torch.cuda.get_device_name() if device.type == "cuda" else "CPU", flush=True)
@@ -80,6 +80,8 @@ def train(args, train_set, val_set):
     metadata = {
         "profile": args.profile, "codes": codes, "labels": labels,
         "seed": args.seed, "batch_size": args.batch_size,
+        "epochs": args.epochs, "fine_tune_epochs": args.fine_tune_epochs,
+        "split": split,
         "train_limit": args.train_per_class, "val_limit": args.val_per_class,
         "train_size": len(train_set), "validation_size": len(val_set),
         "validation_subjects": sorted({s[0] for s in val_set.samples}),
@@ -121,7 +123,8 @@ def train(args, train_set, val_set):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA, help="Kaggle ZIP or extracted directory")
-    parser.add_argument("--check-only", action="store_true", help="Check paths, split and decode both subsets")
+    parser.add_argument("--check-only", action="store_true", help="Hash selected files and decode one image per split")
+    parser.add_argument("--expect-split", help="Require the split SHA-256 from another run before training")
     parser.add_argument("--seed", type=int, default=58)
     parser.add_argument("--profile", choices=PROFILES, default="state_farm")
     parser.add_argument("--train-per-class", type=int)
@@ -137,12 +140,17 @@ def main():
         if args.profile == "sam_dd" and args.data == DEFAULT_DATA:
             parser.error("SAM-DD needs an explicit --data path to the converted archive")
         with open_data(args.data, args.seed, args.train_per_class, args.val_per_class, args.profile) as (train_set, val_set):
+            report = check_split(train_set, val_set, args.profile)
+            if args.expect_split is not None and args.expect_split.lower() != report["sha256"]:
+                raise ValueError(f"分割 SHA-256 不符，本次為 {report['sha256']}。"
+                                 "請核對資料版本、類別表、種子與每類抽樣上限。")
             if args.check_only:
-                for split in (train_set, val_set):
-                    split[0]
-                print("CSV, file paths, driver split and two image decodes OK")
+                for dataset in (train_set, val_set):
+                    dataset[0]
+                print(json.dumps(report, indent=2))
                 return
-            train(args, train_set, val_set)
+            print(json.dumps(report, indent=2), flush=True)
+            train(args, train_set, val_set, report)
     except (FileNotFoundError, FileExistsError, ValueError, BadZipFile) as error:
         parser.error(str(error))
 

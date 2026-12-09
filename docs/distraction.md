@@ -65,7 +65,18 @@ py -3.12 -m venv "$env:USERPROFILE\.venvs\driver-monitoring"
 
 若使用其他位置，檢查和訓練指令都可加上 `--data "D:\data\state-farm-distracted-driver-detection.zip"`。從雲端磁碟訓練時，先將 ZIP 設為離線可用，或以本機 SSD 的檔案作為輸入。
 
-檢查涵蓋 CSV 欄位、重複檔名、所有列的對應檔案及十類分布。訓練與驗證各抽讀一張驗證解碼。按 `subject` 分組，以固定種子 58 留出約 20% 駕駛人做驗證。驗證分數用於選模型，Kaggle 無標籤的 test 影像不參與訓練或選模。
+程式檢查 CSV 欄位、重複檔名和每列對應的檔案。按 `subject` 分組，以預設種子 58 留出約 20% 駕駛人做驗證。驗證分數用於選模型，Kaggle 無標籤的 test 影像不參與訓練或選模。
+
+**換電腦時核對同一批樣本。** `--check-only` 會讀取所有入選影像的檔案內容，另從訓練與驗證各解碼一張。輸出的 JSON 列出抽樣後兩組的駕駛人數、各類張數和一組共用的 `sha256`。若已訓練，可從新版 `summary.json` 的 `split.sha256` 取得相同欄位。交接時提供這串值與原命令，資料和完整報告依授權留在本機。
+
+```powershell
+$expected = Read-Host "貼上原電腦的分割 SHA-256"
+& $python -m training.train_distraction --check-only --expect-split $expected
+```
+
+以上使用 State Farm 預設設定。兩台電腦須沿用同一類別表、種子與抽樣上限。使用 SAM-DD 時，請在上方檢查命令加上 `--data $sample --profile sam_dd --seed 58 --train-per-class 200 --val-per-class 50`。也可直接在訓練命令加上 `--expect-split $expected`，不符時會在載入模型前停止。
+
+雜湊涵蓋類別表、分組、順序、駕駛代碼、標籤、檔名與影像位元組。換目錄或改用 ZIP 不影響結果。訓練和檢查都會攔下跨組重複的駕駛代碼或完全相同的影像檔。重新壓縮或相鄰影格可能仍很相似，需另行檢視。資料一致也無法保證不同軟硬體訓練出的權重完全相同。
 
 ### 2. 訓練與評估
 
