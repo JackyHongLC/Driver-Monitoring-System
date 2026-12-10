@@ -31,7 +31,7 @@
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，單張、錄影與雙鏡頭試跑可選 [PyTorch 或 ONNX Runtime CPU](docs/distraction.md#用錄影測試分心分類) | 用實拍影片比對兩種推論的分類、低信心及預警時間 |
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可讀雙路 JSONL，分開計算閉眼與分心持續時間 | 用同步實拍資料校準並確認解除規則 |
 | 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | [離線計次提案](README.md#從正面觀測試算哈欠次數提案)支援獨立輸出與雙路回放，未接入警示音 | 與疲勞模組核對實拍遮擋及分隔條件 |
-| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)支援提示音，可在回放對照正面哈欠候選、側面分類與預警 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
+| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)支援提示音，即時與回放都能對照側面動作、分數與預警，回放另列正面哈欠候選 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
 | 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已固定 [SAM-DD 選樣順序](docs/distraction.md#sam-dd-側拍研究樣本)，可[換機重測最佳權重](docs/distraction.md#換機後重測最佳權重)及[量測板端效能](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 待正式資料驗證、實機建置與量測 |
 
 ## 跨模組約定
@@ -247,3 +247,9 @@
 - 沿用 `b5d82f2` 的[試跑命令](README.md#雙鏡頭推論試跑提案)，在摘要的 `front`、`side` 查看 `grab_to_decision_ms`。預警與觀測 JSONL 不變，未改動疲勞分支 `ddbda15`。計時起點是各路主機完成抓取的時間，終點是對應列的狀態算出時。
 - Windows、Python 3.11，149 項免訓練測試通過。執行 `python -m unittest discover -s tests -p "test_live_cli.py"` 可重跑 20 項。另以模擬時鐘、合成影格、模擬眼嘴偵測和隨機權重的 ONNX 分類驗證，8 次取樣含 1 次拆列、1 次側面讀取失敗，正面計 8 筆、側面計 7 筆，9 行預警離線重算一致。
 - 合成時鐘僅驗證統計。尚未量測實體攝影機、螢幕、喇叭或 Jetson。下一步在目標板固定鏡頭與模型，分別切換 `--display` 和 `--monitor-output`，對照各路第 95 百分位延遲、取樣間隔與每秒有效配對數。
+
+### 2026-12-11｜即時面板顯示側面動作與分數｜feature/distraction｜整合提案
+
+- 執行 `python -m src.ui.display` 看合成示範，或在[雙鏡頭試跑](README.md#雙鏡頭推論試跑提案)加上 `--display`。面板與網頁回放共用當列分類，低信心標為未知，側面缺幀或只有正面時清空動作。沿用 `d4d6854` 的預警與觀測格式，不另取像或推論，未更動疲勞分支 `ddbda15`。
+- Windows、Python 3.11，152 項免訓練測試通過。執行 `python -m unittest discover -s tests -p "test_live*.py"` 可重跑 35 項。以模擬視窗、合成影格、模擬眼嘴偵測及隨機權重的 ONNX 分類試跑 8 次，含 1 次拆列與 1 次側面讀取失敗。9 列面板資料與網頁回放一致，其中 7 列有分類。另檢視雙路警示、低信心與缺樣本的合成畫面。
+- 未測實體鏡頭、桌面視窗操作或 Jetson。下一步在靜止環境以兩路實拍比對即時面板與回放，確認低信心、斷線恢復和顯示對取樣間隔的影響。

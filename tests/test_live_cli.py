@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import numpy as np
 
@@ -18,6 +18,7 @@ from test_warning_ui import embedded
 
 
 THRESHOLDS = dict(eye_ms=100, distraction_ms=200, max_gap_ms=150, min_score=.7)
+DISTRACTED = dict(class_id="c1", label="右手傳訊息", confidence=.82)
 
 
 class LiveCLITest(unittest.TestCase):
@@ -115,8 +116,35 @@ class LiveCLITest(unittest.TestCase):
                     self.assertEqual(summary[view]["grab_to_decision_ms"]["samples"], 1)
                 rows = [json.loads(line) for line in self.output.read_text(encoding="utf-8").splitlines()]
                 self.assertEqual(len(rows), 2 if skew > 10 else 1)
-                show.assert_called_once_with(rows[0])
+                show.assert_called_once_with(rows[0], action=DISTRACTED if skew <= 10 else None)
                 self.assertEqual(rows[-1]["distraction"]["timestamp_ms"], skew)
+
+    def test_display_uses_current_action_even_below_threshold_and_clears_missing_views(self):
+        self.read.side_effect = [((9000, self.face), (9010, self.body)),
+                                 ((9100, self.face), (9111, self.body)),
+                                 ((9200, self.face), (9210, None))]
+        normal = next(iter(observations(None)))
+        eyes, action = self.load.return_value
+
+        def classify(frame, time):
+            return dict(normal, timestamp_ms=time) if time == 111 else action(frame, time)
+
+        self.load.return_value = (eyes, classify)
+        with patch.object(live, "window") as window:
+            show = window.return_value.__enter__.return_value
+            show.return_value = True
+            self.assertEqual(self.cli(display=True, min_score=.9, monitor_output=self.monitor), 0)
+        self.assertEqual(self.read.call_count, 3)
+        rows = list(observations(self.output))
+        self.assertEqual(rows, list(preview(observations(self.monitor), **(THRESHOLDS | dict(min_score=.9)))))
+        self.assertEqual(self.output.read_text(encoding="utf-8"), self.stdout.getvalue())
+        self.assertEqual(rows[0]["distraction"]["state"], "unknown")
+        self.assertEqual(show.call_args_list, [
+            call(rows[0], action=DISTRACTED),
+            call(rows[1], action=None),
+            call(rows[2], action=dict(class_id="c0", label="正常駕駛", confidence=.91)),
+            call(rows[3], action=None),
+        ])
 
     def test_summary_uses_each_clock_once_per_attempt_even_when_split(self):
         self.read.side_effect = [((9000, self.face), (9010, self.body)),

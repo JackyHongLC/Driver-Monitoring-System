@@ -12,6 +12,7 @@ import numpy as np
 from .cameras import check_sampling, open_pair, read_pair
 from .monitor import load_predictors, observe
 from .ui.display import window
+from .ui.warnings import split_actions
 from .warning.onsets import WarningOnsets
 from .warning.replay import add_thresholds, preview, validate_thresholds
 
@@ -130,7 +131,7 @@ def main():
                         help="Side-view checkpoint or ONNX with .onnx.json manifest")
     parser.add_argument("--monitor-output", type=Path, help="Also save dual-view observation JSONL for replay.")
     add_thresholds(parser)
-    parser.add_argument("--display", action="store_true", help="Show warning states locally. Press Q or Esc to finish.")
+    parser.add_argument("--display", action="store_true", help="Show warnings and side actions. Press Q or Esc to finish.")
     parser.add_argument("--bell", action="store_true", help="Request a terminal bell on each new warning row.")
     args = parser.parse_args()
     thresholds = dict(eye_ms=args.eye_ms, distraction_ms=args.distraction_ms,
@@ -151,6 +152,8 @@ def main():
                                        fatigue=fatigue, distraction=distraction, timing=timing)
                 if monitor is not None:
                     capture = record_observations(capture, monitor)
+                if args.display:
+                    capture, actions = split_actions(capture)
                 rows = 0
                 stop = False
                 onsets = WarningOnsets()
@@ -166,8 +169,8 @@ def main():
                     if onsets.update(warning) and bell and not stop:
                         print("\a", end="", file=sys.stderr, flush=True)
                         bell_requests += 1
-                    if not stop:
-                        stop = not show(warning)
+                    if args.display and not stop:
+                        stop = not show(warning, action=next(actions))
                     # The side row finishes a split attempt. Save it before closing.
                     if stop and warning["distraction"] is not None:
                         break

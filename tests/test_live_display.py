@@ -5,8 +5,9 @@ from unittest.mock import DEFAULT, patch
 import cv2
 import numpy as np
 
+from src.distraction.deployment import PROFILES
 from src.ui.display import main, window
-from src.ui.panel import render_panel
+from src.ui.panel import ACTION_NAMES, render_panel
 from src.ui.warnings import example_rows
 
 
@@ -58,8 +59,34 @@ class LiveDisplayTest(unittest.TestCase):
         self.gui["VideoCapture"].assert_not_called()
         self.assertEqual(self.gui["imshow"].call_count, 2)
         panel = self.gui["imshow"].call_args.args[1]
-        np.testing.assert_array_equal(panel, render_panel(self.rows[1], example=True))
+        action = dict(class_id="c0", label="正常駕駛", confidence=.91)
+        np.testing.assert_array_equal(panel, render_panel(self.rows[1], example=True, action=action))
         self.gui["destroyWindow"].assert_called_once()
+
+    def test_side_card_uses_profile_label_and_keeps_low_confidence_unknown(self):
+        labels = {label for _, names in PROFILES.values() for label in names}
+        self.assertEqual(set(ACTION_NAMES), labels)
+        self.assertTrue(all(name.isascii() for name in ACTION_NAMES.values()))
+        unknown = next(row for row in self.rows if row["distraction"] and
+                       row["distraction"]["state"] == "unknown")
+        for code, label, name in (("c1", "右手傳訊息", "Texting (right)"), ("sam1", "喝水", "Drinking water")):
+            action = dict(class_id=code, label=label, confidence=.6123)
+            with self.subTest(code=code), patch.object(cv2, "putText", wraps=cv2.putText) as draw:
+                panel = render_panel(unknown, action=action)
+                words = {call.args[1] for call in draw.call_args_list}
+                self.assertTrue({"UNKNOWN", "LOW CONFIDENCE", code, name, "61.2%"} <= words)
+                self.assertEqual(panel.shape, (400, 960, 3))
+
+    def test_missing_side_never_displays_an_action(self):
+        missing = next(row for row in self.rows if row["distraction"] is None)
+        action = dict(class_id="c1", label="右手傳訊息", confidence=.82)
+        np.testing.assert_array_equal(render_panel(missing, action=action), render_panel(missing))
+        with patch.object(cv2, "putText", wraps=cv2.putText) as draw:
+            render_panel(self.rows[11])  # Side read failed.
+            words = {call.args[1] for call in draw.call_args_list}
+            self.assertIn("UNKNOWN", words)
+            self.assertNotIn("LOW CONFIDENCE", words)
+            self.assertFalse(any("%" in word for word in words))
 
     def test_render_failure_still_closes_window(self):
         self.gui["imshow"].side_effect = RuntimeError("simulated failure")

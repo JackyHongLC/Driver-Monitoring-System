@@ -36,7 +36,7 @@ python -m src.ui.warnings --output results/dual-warning.html
 
 網頁預設靜音。按「提示音關閉」切換為開啟，再按「重播」。範例在第 2.5 秒和第 3 秒各提示一次。暫停、拖曳及手動跳轉不發聲。瀏覽器不支援音訊時仍可看畫面。舊版 HTML 請用原本的預警 JSONL 重新產生。
 
-有圖形桌面及支援視窗的 OpenCV 時，也可以執行 `python -m src.ui.display` 預覽同一段合成資料。畫面標記為 `SYNTHETIC DEMO`，不開啟鏡頭或載入權重。面板使用英文，`NO SAMPLE` 表示這筆缺少該路樣本，`UNKNOWN` 表示無法判讀，`CLEAR` 只表示該路計時歸零。
+有圖形桌面及支援視窗的 OpenCV 時，也可以執行 `python -m src.ui.display` 預覽同一段合成資料。畫面標記為 `SYNTHETIC DEMO`，不開啟鏡頭或載入權重。第 3 秒右側會顯示 `c1  Texting (right)  82.0%`。面板使用英文，`NO SAMPLE` 表示這筆缺少該路樣本，`UNKNOWN` 表示無法判讀，`CLEAR` 只表示該路計時歸零。
 
 ## 接上雙鏡頭後先檢查取像
 
@@ -69,7 +69,9 @@ python -m src.ui.warnings results/live.jsonl --output results/live.html
 python -m src.ui.warnings --monitor results/live-monitor.jsonl --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/live-actions.html
 ```
 
-預設不開視窗。在 `src.live` 命令加上 `--display` 可開啟 `LIVE TRIAL` 面板，逐筆顯示正面閉眼與側面分心狀態，不顯示或儲存影像。按 Q、Esc 或關閉視窗會完成當次取樣並保留已選的輸出檔，超差拆成兩列時也會寫完第二列。無桌面環境請省略此選項。
+預設不開視窗。在 `src.live` 命令加上 `--display` 可開啟 `LIVE TRIAL` 面板，逐筆顯示正面閉眼與側面分心狀態，不顯示或儲存影像。側面卡片會列出當次動作代碼、英文名稱與分數，無須另存觀測。低於 `--min-score` 時仍可看到分類候選，面板標記 `UNKNOWN` 和 `LOW CONFIDENCE`，分心計時中斷。側面讀取失敗或只有正面樣本時，動作與分數會清空。
+
+按 Q、Esc 或關閉視窗會完成當次取樣並保留已選的輸出檔，超差拆成兩列時也會寫完第二列。無桌面環境請省略 `--display`。
 
 試跑也可單獨加 `--bell`。當標準錯誤連接互動終端機時，程式向終端機送出響鈴請求。實際聲音取決於終端機和系統設定。預設關閉，重新導向標準錯誤至檔案時也會保持靜音。摘要中的 `warning_starts` 分別統計閉眼與分心警示起點，`bell_requested` 記錄是否指定選項，`bell_requests` 是送出的請求次數，無法據此確認喇叭有出聲。
 

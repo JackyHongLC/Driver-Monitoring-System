@@ -36,6 +36,18 @@ def example_rows():
     return list(preview(example_observations(), **EXAMPLE_THRESHOLDS))
 
 
+def split_actions(rows):
+    """Consume one action after preview validates each observation, even on split pairs."""
+    def current(row):
+        side = row["distraction"]
+        if side["valid"]:
+            return {key: side[key] for key in ("class_id", "label", "confidence")}
+        return None
+
+    inputs, originals = tee(rows)
+    return inputs, map(current, originals)
+
+
 def milliseconds(value):
     # Integers embedded into JavaScript must be exactly representable.
     return type(value) is int and 0 <= value <= 2**53 - 1
@@ -95,7 +107,7 @@ def _write_page(clean, output, *, example, **details):
 def render_monitor(source, output, *, eye_ms, distraction_ms, max_gap_ms, min_score, yawn_thresholds=None):
     thresholds = dict(eye_ms=eye_ms, distraction_ms=distraction_ms, max_gap_ms=max_gap_ms, min_score=min_score)
     # Advance all consumers together so the source is read once, even for a split camera pair.
-    inputs, originals = tee(example_observations() if source is None else observations(source))
+    inputs, candidates = split_actions(example_observations() if source is None else observations(source))
     details = {}
     if yawn_thresholds is not None:
         inputs, front_inputs = tee(inputs)
@@ -104,10 +116,9 @@ def render_monitor(source, output, *, eye_ms, distraction_ms, max_gap_ms, min_sc
         details = dict(yawn_thresholds=yawn_thresholds, yawns=[])
     warnings = validated(preview(inputs, **thresholds))
     clean, actions = [], []
-    for warning, record in zip(warnings, originals, strict=True):
-        side = record["distraction"]
+    for warning, action in zip(warnings, candidates, strict=True):
         clean.append(warning)
-        actions.append({key: side[key] for key in ("class_id", "label", "confidence")} if side["valid"] else None)
+        actions.append(action)
         if yawn_thresholds is not None:
             details["yawns"].append(next(events))
     _write_page(clean, output, example=source is None, actions=actions, thresholds=thresholds, **details)
