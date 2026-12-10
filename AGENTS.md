@@ -26,7 +26,7 @@
 | 模組與路徑 | 目前進度 | 下一步或依賴 |
 | --- | --- | --- |
 | 雙視角回放 `src/monitor.py` | [整合提案](README.md#雙視角錄影回放整合提案)可免權重檢查兩路錄影時間，再配對推論 | 用同時段實拍片確認同步、遮擋和時間漂移 |
-| 雙鏡頭 [取像](src/cameras.py) 與 [推論](src/live.py) | [試跑提案](README.md#雙鏡頭推論試跑提案)可另存雙路觀測，供動作回放、重算預警與哈欠計次 | 實機確認鏡頭位置、時間差、斷線處理與寫檔對取樣間隔的影響 |
+| 雙鏡頭 [取像](src/cameras.py) 與 [推論](src/live.py) | [試跑提案](README.md#雙鏡頭推論試跑提案)可另存雙路觀測，分路統計取樣間隔與預警運算完成時的延遲 | 實機確認鏡頭位置、時間差、斷線處理與顯示及寫檔的影響 |
 | 疲勞偵測 `src/fatigue/` | 本分支新增單幀轉接提案，原疲勞分支未變動 | 與疲勞模組確認 YOLOv8 睜眼、閉眼、哈欠的類別對照與輸出格式 |
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，單張、錄影與雙鏡頭試跑可選 [PyTorch 或 ONNX Runtime CPU](docs/distraction.md#用錄影測試分心分類) | 用實拍影片比對兩種推論的分類、低信心及預警時間 |
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可讀雙路 JSONL，分開計算閉眼與分心持續時間 | 用同步實拍資料校準並確認解除規則 |
@@ -241,3 +241,9 @@
 - [換機操作](docs/distraction.md#用錄影測試分心分類)使用同名 `.onnx` 和 `.onnx.json`。沿用 `e59c566` 的分心輸出和預警格式，雙路命令可改用 `--distraction weights/best.onnx`。模型與清單驗證失敗會在開鏡前停止。疲勞分支 `ddbda15` 的正面範例未更動。
 - Windows、Python 3.11、PyTorch 2.12.0 CPU、ONNX Runtime 1.28.0，144 項免訓練測試通過。以 `python -m unittest discover -s tests -p "test_onnx_runtime.py"` 和 `python -m unittest discover -s tests -p "test_replay.py"` 重測。含兩種類別表、模型介面不符、非有限輸出、缺幀與同段合成影片逐幀比對。既有 TorchScript 匯出器在此環境提示未來將停用，本次匯出成功。
 - 另用隨機初始化並調整分類偏置的 MobileNetV3、模擬正面偵測與雙路合成影格驗證。8 次取樣共用一次 ONNX 載入，7 筆有效側面分類，9 行預警離線重算一致。未測正式準確率、實體鏡頭、專案指定套件版本或 Jetson。下一步以相同實拍錄影與配對權重比對分類、分數及預警時間，再做板端驗證。
+
+### 2026-12-11｜雙鏡頭取像至預警狀態的延遲｜feature/distraction｜整合提案
+
+- 沿用 `b5d82f2` 的[試跑命令](README.md#雙鏡頭推論試跑提案)，在摘要的 `front`、`side` 查看 `grab_to_decision_ms`。預警與觀測 JSONL 不變，未改動疲勞分支 `ddbda15`。計時起點是各路主機完成抓取的時間，終點是對應列的狀態算出時。
+- Windows、Python 3.11，149 項免訓練測試通過。執行 `python -m unittest discover -s tests -p "test_live_cli.py"` 可重跑 20 項。另以模擬時鐘、合成影格、模擬眼嘴偵測和隨機權重的 ONNX 分類驗證，8 次取樣含 1 次拆列、1 次側面讀取失敗，正面計 8 筆、側面計 7 筆，9 行預警離線重算一致。
+- 合成時鐘僅驗證統計。尚未量測實體攝影機、螢幕、喇叭或 Jetson。下一步在目標板固定鏡頭與模型，分別切換 `--display` 和 `--monitor-output`，對照各路第 95 百分位延遲、取樣間隔與每秒有效配對數。

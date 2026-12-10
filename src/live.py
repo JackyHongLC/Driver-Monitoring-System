@@ -4,7 +4,7 @@ from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
 import sys
-from time import perf_counter_ns
+from time import monotonic_ns, perf_counter_ns
 
 import cv2
 import numpy as np
@@ -16,12 +16,21 @@ from .warning.onsets import WarningOnsets
 from .warning.replay import add_thresholds, preview, validate_thresholds
 
 
-def cadence(times, readable, max_gap_ms):
+def latency_summary(delays):
+    """Report host-side delay only for frames that were actually decoded."""
+    if not delays:
+        return dict(samples=0, p50=None, p95=None, max=None)
+    median, p95 = np.percentile(delays, [50, 95]).tolist()
+    return dict(samples=len(delays), p50=median, p95=round(p95, 2), max=max(delays))
+
+
+def cadence(times, readable, max_gap_ms, delays):
     """Measure successive grab attempts, including failures, on one camera clock."""
     intervals = [b - a for a, b in zip(times, times[1:])]
     return dict(readable=readable, max_interval_ms=max(intervals, default=None),
                 p95_interval_ms=float(np.percentile(intervals, 95)) if intervals else None,
-                over_gap=sum(gap > max_gap_ms for gap in intervals))
+                over_gap=sum(gap > max_gap_ms for gap in intervals),
+                grab_to_decision_ms=latency_summary(delays))
 
 
 class TrialTiming:
@@ -30,15 +39,31 @@ class TrialTiming:
     def __init__(self):
         self.front = []
         self.side = []
+        self.front_delays = []
+        self.side_delays = []
+        self.last_decision = -1
         self.front_readable = self.side_readable = self.both_valid = self.over_tolerance = 0
 
     def record(self, ft, st, front_ok, side_ok, paired):
         self.front.append(ft)
         self.side.append(st)
+        self.front_grab = ft if front_ok else None
+        self.side_grab = st if side_ok else None
         self.front_readable += front_ok
         self.side_readable += side_ok
         self.both_valid += paired and front_ok and side_ok
         self.over_tolerance += not paired
+
+    def decision(self, warning, ready_ms):
+        # Both grabs precede even the first row of a split attempt. A placeholder
+        # has no decision, whereas a readable but ambiguous frame still has one.
+        if ready_ms < self.side[-1] or ready_ms < self.last_decision:
+            raise ValueError("預警時間早於取像或上一筆預警，請檢查主機時鐘")
+        self.last_decision = ready_ms
+        if warning["closed_eye"] is not None and self.front_grab is not None:
+            self.front_delays.append(ready_ms - self.front_grab)
+        if warning["distraction"] is not None and self.side_grab is not None:
+            self.side_delays.append(ready_ms - self.side_grab)
 
     def summary(self, rows, elapsed_ns, tolerance_ms, max_gap_ms):
         count = len(self.front)
@@ -47,8 +72,8 @@ class TrialTiming:
                     max_gap_ms=max_gap_ms, elapsed_ms=elapsed_ns / 1e6,
                     attempts_per_second=count * 1e9 / elapsed_ns if elapsed_ns else None,
                     valid_pairs_per_second=self.both_valid * 1e9 / elapsed_ns if elapsed_ns else None,
-                    front=cadence(self.front, self.front_readable, max_gap_ms),
-                    side=cadence(self.side, self.side_readable, max_gap_ms))
+                    front=cadence(self.front, self.front_readable, max_gap_ms, self.front_delays),
+                    side=cadence(self.side, self.side_readable, max_gap_ms, self.side_delays))
 
 
 def observations(front, side, *, samples, tolerance_ms, fatigue, distraction, timing=None):
@@ -133,6 +158,7 @@ def main():
                 bell_requests = 0
                 start = perf_counter_ns()
                 for warning in preview(capture, **thresholds):
+                    timing.decision(warning, monotonic_ns() // 1_000_000)
                     line = json.dumps(warning, allow_nan=False)
                     print(line, file=stream, flush=True)
                     print(line, flush=True)

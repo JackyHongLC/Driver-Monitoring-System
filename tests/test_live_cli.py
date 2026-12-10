@@ -58,6 +58,8 @@ class LiveCLITest(unittest.TestCase):
         self.load = stack.enter_context(patch.object(live, "load_predictors", return_value=(eyes, action)))
         self.open = stack.enter_context(patch.object(live, "open_pair", side_effect=cameras))
         self.read = stack.enter_context(patch.object(live, "read_pair"))
+        # Keep the decision clock in the same synthetic epoch as the grab times.
+        stack.enter_context(patch.object(live, "monotonic_ns", return_value=10_000_000_000))
         self.read.side_effect = [((t, self.face), (t + 10, self.body)) for t in (9000, 9100, 9200)]
 
     def cli(self, display=False, bell=False, terminal=False, **options):
@@ -109,6 +111,8 @@ class LiveCLITest(unittest.TestCase):
                 summary = json.loads(self.stderr.getvalue().splitlines()[-1])
                 self.assertTrue(summary["display"] and summary["stopped_by_user"])
                 self.assertEqual(summary["samples"], 1)
+                for view in ("front", "side"):
+                    self.assertEqual(summary[view]["grab_to_decision_ms"]["samples"], 1)
                 rows = [json.loads(line) for line in self.output.read_text(encoding="utf-8").splitlines()]
                 self.assertEqual(len(rows), 2 if skew > 10 else 1)
                 show.assert_called_once_with(rows[0])
@@ -134,6 +138,56 @@ class LiveCLITest(unittest.TestCase):
         # Side intervals are 170, 130 and 140 ms. Ignore the split row's placeholder.
         self.assertEqual((side["readable"], side["max_interval_ms"], side["over_gap"]), (4, 170, 1))
         self.assertAlmostEqual(side["p95_interval_ms"], 167)
+
+    def test_decision_latency_uses_each_readable_grab_and_its_own_warning_row(self):
+        self.read.side_effect = [((9000, self.face), (9010, self.body)),
+                                 ((9100, self.face), (9120, self.body)),
+                                 ((9200, None), (9208, self.body)),
+                                 ((9300, self.face), (9305, None))]
+        decisions = [t * 1_000_000 + 999_999 for t in (9025, 9145, 9155, 9233, 9330)]
+        with patch.object(live, "monotonic_ns", side_effect=decisions) as clock:
+            self.assertEqual(self.cli(samples=4), 0)
+        self.assertEqual(clock.call_count, 5)
+        summary = json.loads(self.stderr.getvalue().splitlines()[-1])
+        # Front delays are 25, 45, 30 ms. Side delays are 15, 35, 25 ms.
+        for view, median, p95, maximum in (("front", 30, 43.5, 45), ("side", 25, 34, 35)):
+            latency = summary[view]["grab_to_decision_ms"]
+            self.assertEqual((latency["samples"], latency["p50"], latency["max"]), (3, median, maximum))
+            self.assertAlmostEqual(latency["p95"], p95)
+
+    def test_decision_latency_counts_low_confidence_but_not_missing_images(self):
+        self.read.side_effect = [((9000, None), (9010, self.body))]
+        with patch.object(live, "monotonic_ns", return_value=9022_000_000):
+            self.assertEqual(self.cli(samples=1, min_score=.99), 1)
+        self.assertEqual(json.loads(self.stdout.getvalue())["distraction"]["state"], "unknown")
+        summary = json.loads(self.stderr.getvalue().splitlines()[-1])
+        self.assertEqual(summary["front"]["grab_to_decision_ms"], dict(samples=0, p50=None, p95=None, max=None))
+        self.assertEqual(summary["side"]["grab_to_decision_ms"], dict(samples=1, p50=12, p95=12, max=12))
+
+    def test_decision_before_side_grab_removes_both_partial_logs(self):
+        with patch.object(live, "monotonic_ns", side_effect=[9020_000_000, 9109_000_000]):
+            with self.assertRaises(SystemExit) as error:
+                self.cli(samples=2, monitor_output=self.monitor)
+        self.assertEqual(error.exception.code, 2)
+        self.assertTrue(self.closed)
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.monitor.exists())
+
+    def test_split_row_rejects_decision_clock_rollback(self):
+        self.read.side_effect = [((9000, self.face), (9020, self.body))]
+        with patch.object(live, "monotonic_ns", side_effect=[9050_000_000, 9049_000_000]):
+            with self.assertRaises(SystemExit) as error:
+                self.cli(samples=1)
+        self.assertEqual(error.exception.code, 2)
+        self.assertTrue(self.closed)
+        self.assertFalse(self.output.exists())
+
+    def test_equal_millisecond_is_a_valid_zero_delay(self):
+        with patch.object(live, "monotonic_ns", return_value=9010_000_000):
+            self.assertEqual(self.cli(samples=1), 0)
+        summary = json.loads(self.stderr.getvalue())
+        self.assertEqual(summary["front"]["grab_to_decision_ms"]["p95"], 10)
+        self.assertEqual(summary["side"]["grab_to_decision_ms"], dict(samples=1, p50=0, p95=0, max=0))
 
     def test_summary_counts_late_failed_attempt_and_custom_gap_limit(self):
         self.read.side_effect = [((9000, self.face), (9001, self.body)),
