@@ -13,6 +13,7 @@ import torch
 from PIL import Image
 
 from src.distraction.model import CODES, LABELS, build_model, load_model, predict_frame
+from training.evaluate_distraction import evaluate
 from training.state_farm import balanced_subset, check_split, open_data
 from training.train_distraction import classification_metrics, main
 
@@ -133,6 +134,11 @@ class DistractionTest(unittest.TestCase):
             checkpoint = output / "best.pt"
             self.assertEqual(torch.load(checkpoint, weights_only=True)["split"], report)
             self.assertEqual(load_model(checkpoint).profile, "state_farm")
+            result = evaluate(checkpoint, root)
+            self.assertTrue(result["split_verified"])
+            self.assertTrue(result["confusion_matches"])
+            self.assertEqual(result["validation"]["confusion"], summary["validation"]["confusion"])
+            self.assertEqual(result["validation"]["macro_f1"], summary["validation"]["macro_f1"])
 
     def test_duplicate_photo_rejected(self):
         with TemporaryDirectory() as tmp:

@@ -27,6 +27,10 @@ def build_model(pretrained=False):
 
 def load_model(path: Path, device="cpu"):
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    return model_from_checkpoint(checkpoint, device)
+
+
+def model_from_checkpoint(checkpoint, device="cpu"):
     profile = checkpoint.get("profile", "state_farm")
     codes, labels = PROFILES[profile]
     if checkpoint["codes"] != codes or checkpoint["labels"] != labels:

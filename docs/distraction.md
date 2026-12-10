@@ -90,6 +90,25 @@ $expected = Read-Host "貼上原電腦的分割 SHA-256"
 
 每次訓練建立獨立的 `runs/distraction/日期-時間/`。其中 `metrics.jsonl` 逐輪記錄 loss、accuracy 與混淆矩陣（列為真值、欄為預測）。`best.pt` 保留驗證準確率最高的權重，平手時選驗證損失較低者。核對各類召回率和 c0 誤報，尤其注意訓練與驗證的落差。
 
+#### 換機後重測最佳權重
+
+在另一台電腦準備同一版程式、原資料和可信的 `best.pt`。下例使用轉換後的 SAM-DD ZIP，請將 `$sample` 設為本機檔案位置。State Farm 可改用原 ZIP 或解壓目錄，使用預設資料夾時可省略 `--data $sample`。
+
+```powershell
+& $python -m training.evaluate_distraction weights/best.pt --data $sample --report results/validation.json
+$LASTEXITCODE
+```
+
+程式從權重讀出類別表、種子、抽樣上限及批次大小，核對兩組資料後只在 CPU 重跑驗證集。無須重新訓練。報告包含權重 SHA-256、分割統計、原始與本次混淆矩陣、準確率、macro F1、各類召回率和正常駕駛單幀誤報率。重跑請換新報告檔名。
+
+| 結束碼 | 判讀 |
+| --- | --- |
+| 0 | 分割雜湊及混淆矩陣均相同。矩陣相同仍可能有個別影像的預測不同。 |
+| 1 | 已保存報告。若 `split_verified` 為假，舊權重缺少分割雜湊。若 `confusion_matches` 為假，對照 `original_confusion` 和 `validation.confusion` 找出變動的類別。 |
+| 2 | 分組、參考紀錄或檔案有誤，請先查看錯誤訊息。 |
+
+這批驗證資料曾用於選模，重測結果只用來核對原次實驗。新駕駛、實拍視角及板端表現仍需獨立測試。
+
 ### 3. 單張推論與匯出
 
 將下列範例路徑換成實際的權重和本機照片。只想看分類結果時可省略 `--export-onnx`。
