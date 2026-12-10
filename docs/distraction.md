@@ -22,6 +22,30 @@ git rev-parse HEAD
 
 兩台電腦各自複製專案並建立環境。開發機用 GTX 1060 進行小規模驗證；RTX 4060 用於全量訓練與比較。訓練前在兩台電腦分別執行 `git rev-parse HEAD` 確認程式版本，記錄資料版本、類別表、種子與訓練參數。透過 Git 交換程式及文件，依資料來源授權管理樣本與權重。
 
+### 已訓練的側拍權重
+
+[distraction-sam-dd-20261211.pt](../weights/distraction-sam-dd-20261211.pt) 是使用 SAM-DD 側拍影像訓練的 MobileNetV3-Small，供課程研究使用。檔案含模型參數、類別表名稱、代碼與中文標籤。原始訓練檔 `best.pt` 另留本機，只有原始檔能用下方的 `training.evaluate_distraction` 重建訓練分割。
+
+在專案根目錄核對 SHA-256，再把範例路徑換成自己的側拍影像。
+
+```powershell
+$model = 'weights/distraction-sam-dd-20261211.pt'
+if ((Get-FileHash $model -Algorithm SHA256).Hash -ne '255c62b6a791eb20feee79e08cbaf5177d0393f94c6b776e866c0a9b6b071d50') { throw '權重雜湊不符' }
+python -m src.distraction $model 'data/side.jpg'
+```
+
+使用訓練程式 `d4e2801`，分類層 5 輪，微調第 18 輪早停，依驗證 macro F1 選中微調第 12 輪。6 位留出駕駛共 8,279 張影像，準確率 89.13%、macro F1 0.7994、正常駕駛單幀誤報率 1.76%。下表為選模用驗證集召回率，獨立測試與實車表現待驗證。
+
+| 類別 | 召回率 | 類別 | 召回率 |
+| --- | ---: | --- | ---: |
+| sam0 正常駕駛 | 98.24% | sam5 右手傳訊息 | 40.38% |
+| sam1 喝水 | 84.47% | sam6 整理頭髮 | 76.32% |
+| sam2 左手講電話 | 94.85% | sam7 調整眼鏡 | 29.28% |
+| sam3 右手講電話 | 98.49% | sam8 伸手到後座 | 87.95% |
+| sam4 左手傳訊息 | 83.33% | sam9 低頭 | 62.85% |
+
+同一推論檔在 RTX 4060 重測答對 7,379 張，重現原混淆矩陣。兩套 CPU 環境均答對 7,378 張，準確率 89.12%、macro F1 0.7991。跨裝置比較請一併記錄環境與混淆矩陣。
+
 ### SAM-DD 側拍研究樣本
 
 本次實驗使用 [NTU AutoMan 的 SAM-DD](https://yanghh.io/SAM-DD/) RGB 版本，遵循作者的非商業研究與禁止轉發條款。來源為 Yang 等人，*Quantitative Identification of Driver Distraction: A Weakly Supervised Contrastive Learning Approach*，IEEE T-ITS，2024。類別順序參考 [DriveCLIP 的 SAM-DD 實作](https://github.com/zahid-isu/DriveCLIP/blob/main/notebooks/zero_shot_samdd.ipynb)。
