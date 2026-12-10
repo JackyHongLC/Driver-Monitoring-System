@@ -32,7 +32,7 @@
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可讀雙路 JSONL，分開計算閉眼與分心持續時間 | 用同步實拍資料校準並確認解除規則 |
 | 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | [離線計次提案](README.md#從正面觀測試算哈欠次數提案)支援獨立輸出與雙路回放，未接入警示音 | 與疲勞模組核對實拍遮擋及分隔條件 |
 | 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)支援提示音，即時與回放都能對照側面動作、分數與預警，回放另列正面哈欠候選 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
-| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 側拍全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)與十張 ONNX 抽測 | 待獨立測試、實拍與 [Jetson 量測](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) |
+| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測 | 實拍核對低頭誤報，待 [Jetson 量測](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) |
 
 ## 跨模組約定
 
@@ -265,3 +265,9 @@
 
 - `d4e2801` 的全量訓練在微調第 18 輪早停，第 12 輪的驗證 macro F1 最高。換機先在本分支執行 `git pull --ff-only`，再依[權重說明](docs/distraction.md#已訓練的側拍權重)核對 SHA-256 和單張推論。已確認推論檔與本機最佳模型的 244 個張量及十張抽測影像的輸出完全相同。每類各抽一張比對 ONNX Runtime CPU，十張預測皆與 PyTorch 一致。
 - 8,279 張驗證影像在原 RTX 4060 環境重測，混淆矩陣與訓練紀錄一致。PyTorch 2.5.1 和 2.12.0 的 CPU 重測彼此一致，與 GPU 的正確總數相差一張。調整眼鏡、右手傳訊息的召回偏低，後續先用獨立資料與實拍檢查。未測 Jetson。
+
+### 2026-12-11｜已發布側拍模型的 Val 獨立評估｜feature/distraction
+
+- 依[重現命令](docs/distraction.md#val-獨立評估)使用 `7a213d8` 的推論權重、原始 RGB ZIP 和全量 Tester 轉換檔。以 14 組 Val 側拍檢查全部 14,336 張，與訓練和選模兩組核對代碼及轉換後檔案內容，未見跨組重複。訓練、推論介面、預警規則及疲勞分支 `ddbda15` 均未改動。
+- Windows、Python 3.10.19、PyTorch 2.5.1、RTX 4060，準確率 80.33%、macro F1 0.7479。正常單幀誤報 669 / 6,371 張，其中 501 張被判成低頭。另從混淆矩陣重算核對指標。用 `python -m unittest discover -s tests -p "test_sam_holdout.py"` 重跑 5 項，Python 3.11 CPU 環境共 161 項免訓練測試通過。
+- 這批 Val 已用於評估，避免拿來選門檻。下一步以 Tester 驗證組檢查低頭、右手傳訊息與調整眼鏡的混淆，再用同步實拍確認誤報是否持續到觸發預警。未測實車或 Jetson。

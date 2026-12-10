@@ -22,6 +22,8 @@
 
 **側拍分心模型**已隨本分支提供 [MobileNetV3-Small 推論權重](weights/distraction-sam-dd-20261211.pt)。依[權重說明](docs/distraction.md#已訓練的側拍權重)核對雜湊後，將下方試跑命令的分心參數改為 `--distraction weights/distraction-sam-dd-20261211.pt`。正面仍需自行準備 YOLO 權重。
 
+[Val 獨立評估](docs/distraction.md#val-獨立評估)的側拍單幀準確率為 80.33%，正常駕駛單幀誤報率為 10.50%。最常見的誤報是低頭，實拍時請一併核對動作持續時間和警示次數。
+
 **換機後使用側面 ONNX**，先依[分心辨識指南](docs/distraction.md#用錄影測試分心分類)核對模型和同名清單。下方 `src.monitor` 與 `src.live` 範例可將 `--distraction weights/distraction.pt` 換成 `--distraction weights/best.onnx`，並把 `best.onnx.json` 放在同一目錄。預警和回放檔格式不變。
 
 ## 先看雙路預警展示

@@ -18,19 +18,24 @@ def frame_key(name):
     return tuple(int(part) if i % 2 else part for i, part in enumerate(parts)), name
 
 
-def select(names, seed=58, *, archive_order=False, full=False):
-    if full and archive_order:
-        raise ValueError("Archive order is only for reproducing the small benchmark")
+def side_groups(names, prefix):
     groups = defaultdict(list)
     for name in names:
         parts = name.split("/")
         if len(parts) != 5 or not name.lower().endswith(".jpg"):
             continue
         _, subject, number, view, _ = parts
-        if subject.startswith("Tester") and view == "side_RGB":
+        if subject.startswith(prefix) and view == "side_RGB":
             if not number.isdecimal() or not 0 <= int(number) < 10:
                 raise ValueError(f"無法辨認 SAM-DD 動作編號：{number}")
             groups[subject, int(number)].append(name)
+    return groups
+
+
+def select(names, seed=58, *, archive_order=False, full=False):
+    if full and archive_order:
+        raise ValueError("Archive order is only for reproducing the small benchmark")
+    groups = side_groups(names, "Tester")
     subjects = sorted({s for s, _ in groups})
     if len(subjects) != 28:
         raise ValueError("Expected 28 Tester identities from the SAM-DD RGB archive")
@@ -68,6 +73,16 @@ def thumbnail(archive, sample):
     return subject, cls, filename, buffer.getvalue()
 
 
+def thumbnails(archive, chosen, *, workers=6):
+    """Bound queued images and keep output order independent of worker timing."""
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for start in range(0, len(chosen), 128):
+            batch = chosen[start:start + 128]
+            yield from pool.map(lambda item: thumbnail(archive, item), batch)
+            if workers > 1 and (start % 1024 == 0 or start + len(batch) == len(chosen)):
+                print(f"Prepared {start + len(batch)}/{len(chosen)}", flush=True)
+
+
 def prepare(source, target, *, archive_order=False, full=False):
     target.parent.mkdir(parents=True, exist_ok=True)
     rows = StringIO()
@@ -77,15 +92,10 @@ def prepare(source, target, *, archive_order=False, full=False):
         chosen = list(select(archive.namelist(), archive_order=archive_order, full=full))
         output = ZipFile(target, "x")
         try:
-            with output, ThreadPoolExecutor(max_workers=6 if full else 1) as pool:
-                # Bound queued images and keep CSV and ZIP order independent of worker timing.
-                for start in range(0, len(chosen), 128):
-                    batch = chosen[start:start + 128]
-                    for subject, cls, filename, data in pool.map(lambda item: thumbnail(archive, item), batch):
-                        output.writestr(f"imgs/train/c{cls}/{filename}", data)
-                        writer.writerow([subject, f"c{cls}", filename])
-                    if full and (start % 1024 == 0 or start + len(batch) == len(chosen)):
-                        print(f"Prepared {start + len(batch)}/{len(chosen)}", flush=True)
+            with output:
+                for subject, cls, filename, data in thumbnails(archive, chosen, workers=6 if full else 1):
+                    output.writestr(f"imgs/train/c{cls}/{filename}", data)
+                    writer.writerow([subject, f"c{cls}", filename])
                 output.writestr("driver_imgs_list.csv", rows.getvalue())
                 output.writestr("profile.txt", "sam_dd")
         except BaseException:
