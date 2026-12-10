@@ -56,6 +56,16 @@
   :focus-visible { outline:3px solid #be6800; outline-offset:3px }
   nav label { margin-left:auto; color:#4c6474; font-size:15px }
   select { padding:7px; color:#152f42 }
+  #review { margin-top:16px }
+  #review label { font-size:15px; color:#4c6474 }
+  #review .hint { margin:6px 0 12px }
+  #events { max-height:280px; overflow:auto; padding:0 5px }
+  .event { display:grid; grid-template-columns:1fr 1fr 1fr; align-items:center; gap:10px; padding:8px 0; border-top:1px solid #dbe4e9 }
+  .event strong { font-size:15px; color:#584b83 }
+  .event .false_alarm { color:#a81f30 }
+  .event .supported { color:#14695f }
+  .event button { font-size:15px; padding:6px; overflow-wrap:anywhere }
+  .event button[aria-current] { color:#10384e; background:#e1f1fa; border-color:#174d6a }
   footer { margin-top:16px }
   @media (max-width:760px) {
     .channels { grid-template-columns:1fr; gap:12px; margin:14px 0 12px }
@@ -71,6 +81,8 @@
     #jump,#sound { grid-column:span 2 }
     nav label { grid-column:1/-1; text-align:right }
     select { min-height:38px }
+    .event { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
+    .event strong { grid-column:1/-1 }
     .legend { margin-bottom:12px; gap:4px 12px }
   }
 </style>
@@ -122,12 +134,21 @@
       <label>播放速度 <select id="speed"><option value=".25">0.25 倍</option><option value=".5">0.5 倍</option><option value="1" selected>原速</option><option value="2">2 倍</option></select></label>
     </nav>
   </section>
+  <section id="review" class="player" aria-labelledby="reviewTitle" hidden>
+    <div class="line">
+      <h2 id="reviewTitle">分心警示核對</h2>
+      <label>篩選 <select id="verdict"></select></label>
+    </div>
+    <p class="hint">依側面人工標註判讀。選擇時間可暫停在計時起點或首次警示，標註不完整或狀態改變時列為待確認。</p>
+    <div id="events"></div>
+    <p id="emptyReview" role="status" hidden>沒有符合條件的分心警示。</p>
+  </section>
   <footer>色帶按筆數排列，密集時優先顯示警示。播放依紀錄時間推進。兩路未觸發也無法據此判定整體駕駛安全。</footer>
 </main>
 <script id="data" type="application/json">/* WARNING_DATA */</script>
 <script>
 const get = id => document.getElementById(id)
-const {example, rows, starts, actions, thresholds, yawns, yawn_thresholds: yawnLimits} = JSON.parse(get('data').textContent)
+const {example, rows, starts, actions, thresholds, yawns, yawn_thresholds: yawnLimits, review} = JSON.parse(get('data').textContent)
 const states = {
   clear: ['未觸發', '此路計時已歸零。'],
   pending: ['正在累積', '持續時間尚未達到此路門檻。'],
@@ -245,9 +266,55 @@ function chime() {
 const last = rows.length - 1
 let index = 0
 let timer = null
+const reviewTargets = new Map()
+function showEvents() {
+  const list = get('events')
+  list.replaceChildren()
+  reviewTargets.clear()
+  const filter = get('verdict').value
+  for (const event of review.events) {
+    if (filter && event.verdict !== filter) continue
+    const row = document.createElement('div')
+    row.className = 'event'
+    const label = document.createElement('strong')
+    label.className = event.verdict
+    label.textContent = verdicts[event.verdict]
+    row.append(label)
+    for (const [name, target, time] of [['起點', event.start_index, event.start_ms], ['首次警示', event.index, event.warning_ms]]) {
+      const button = document.createElement('button')
+      button.textContent = name + ' ' + ms(time)
+      button.setAttribute('aria-label', label.textContent + '，' + button.textContent)
+      button.onclick = () => {
+        seek(target)
+        get('distraction').scrollIntoView({block:'nearest'})
+      }
+      reviewTargets.set(target, button)
+      row.append(button)
+    }
+    list.append(row)
+  }
+  reviewTargets.get(index)?.setAttribute('aria-current', 'true')
+  list.scrollTop = 0
+  get('emptyReview').hidden = list.childElementCount > 0
+}
+const verdicts = {false_alarm:'誤報', supported:'有標註支持', unverified:'待確認'}
+const onsetVerdicts = new Map()
+if (review) {
+  for (const event of review.events) onsetVerdicts.set(event.index, verdicts[event.verdict])
+  get('review').hidden = false
+  const filter = get('verdict')
+  filter.add(new Option('全部（' + review.events.length + '）', ''))
+  for (const [key, title] of Object.entries(verdicts)) {
+    filter.add(new Option(title + '（' + review.counts[key] + '）', key))
+  }
+  filter.onchange = showEvents
+  showEvents()
+}
 get('seek').max = last
 function show(i) {
+  reviewTargets.get(index)?.removeAttribute('aria-current')
   index = i
+  reviewTargets.get(i)?.setAttribute('aria-current', 'true')
   const row = rows[i]
   for (const key of ['closed_eye', 'distraction']) {
     const card = get(key)
@@ -258,6 +325,9 @@ function show(i) {
     card.querySelector('.hint').textContent = states[state][1]
     card.querySelector('.stamp').textContent = '取樣 ' + ms(sample?.timestamp_ms)
     card.querySelector('.elapsed').textContent = ms(sample?.elapsed_ms)
+  }
+  if (onsetVerdicts.has(i)) {
+    get('distraction').querySelector('.hint').textContent = '首次警示 · 標註核對結果為「' + onsetVerdicts.get(i) + '」。'
   }
   if (hasYawns) {
     const yawn = yawns[i]

@@ -184,6 +184,14 @@ python -m src.warning.episodes results/monitor.jsonl --annotations results/side-
 
 `review.counts` 只統計已觸發的分心警示。從 `start_ms` 到首次 `warning_ms`（含當下）全程標為正常才算誤報（`false_alarm`），全程分心則有標註支持（`supported`）。標註缺漏或狀態轉換都列為待確認（`unverified`）。已觸發的區段才有 `verdict` 欄位。這項核對只判斷分心警示，無法衡量漏報或確認動作類別是否正確。
 
+要逐筆回看，將同一份觀測檔、標註和門檻交給回放頁。程式會核對雜湊，可直接產生 HTML，無須先產生區段報告。
+
+```sh
+python -m src.ui.warnings --monitor results/monitor.jsonl --annotations results/side-labels.json --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/reviewed.html
+```
+
+開啟 `results/reviewed.html`，在「分心警示核對」篩選誤報、有標註支持或待確認。點「起點」或「首次警示」會暫停在對應的側面取樣。主時間顯示兩路中較早的時間，核對原片請看側面卡片。頁面只在首次警示那一筆顯示判讀結果。未提供 `--annotations` 時不顯示核對區。
+
 ## 從正面觀測試算哈欠次數（提案）
 
 使用錄影回放的 `monitor.jsonl`，或把下方輸入換成雙鏡頭試跑另存的 `results/live-monitor.jsonl`。預警檔 `warnings.jsonl` 和 `live.jsonl` 沒有眼嘴框。以下數值只示範操作，尚未用實拍校準。

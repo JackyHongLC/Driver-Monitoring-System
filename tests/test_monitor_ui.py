@@ -1,4 +1,5 @@
 """Offline monitor JSONL to warning HTML, without models or third-party packages."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -38,6 +39,12 @@ class MonitorUITest(unittest.TestCase):
     def write(self, rows):
         self.source.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
 
+    def annotations(self, intervals):
+        path = self.source.with_name("private-labels.json")
+        data = dict(monitor_sha256=hashlib.sha256(self.source.read_bytes()).hexdigest(), intervals=intervals)
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return str(path)
+
     def cli(self, *args, monitor=True):
         source = ["--monitor", str(self.source)] if monitor else []
         return subprocess.run([sys.executable, "-S", "-m", "src.ui.warnings", *source,
@@ -52,12 +59,62 @@ class MonitorUITest(unittest.TestCase):
         data = embedded(self.output)
         self.assertIs(data["example"], False)
         self.assertEqual(data["thresholds"], OPTIONS)
+        self.assertNotIn("review", data)
         self.assertNotIn("yawns", data)
         self.assertNotIn("yawn_thresholds", data)
         self.assertEqual(data["rows"], list(preview(rows, **OPTIONS)))
         self.assertEqual(data["starts"], [1, 2])
         self.assertEqual(data["actions"], [dict(class_id="c1", label="右手傳訊息", confidence=.82)] * 3)
         self.assertNotIn("private-camera-id", self.output.read_text(encoding="utf-8"))
+
+    def test_review_indexes_side_onsets_without_exposing_annotations(self):
+        rows = [sample(t, action=0 if t == 300 else 1, skew=5) for t in range(0, 601, 100)]
+        rows.insert(1, sample(50, action=2, skew=None))  # Front only.
+        self.write(rows)
+        labels = self.annotations([dict(start_ms=5, end_ms=206, state="normal", note="private-note"),
+                                   dict(start_ms=405, end_ms=606, state="distracted")])
+        self.cli(*FLAGS, *YAWN_FLAGS, "--annotations", labels).check_returncode()
+        data = embedded(self.output)
+        self.assertEqual(data["review"], dict(counts=dict(false_alarm=1, supported=1, unverified=0), events=[
+            dict(start_index=0, index=3, start_ms=5, warning_ms=205, verdict="false_alarm"),
+            dict(start_index=5, index=7, start_ms=405, warning_ms=605, verdict="supported"),
+        ]))
+        self.assertEqual(data["starts"], [2, 3, 7])
+        self.assertEqual(data["rows"], list(preview(rows, **OPTIONS)))
+        self.assertEqual(len(data["yawns"]), len(rows))
+        self.assertIsNone(data["actions"][1])
+        html = self.output.read_text(encoding="utf-8")
+        for private in (Path(labels).name, "private-note", "monitor_sha256"):
+            self.assertNotIn(private, html)
+
+    def test_review_requires_matching_monitor_and_a_readable_side(self):
+        self.write([sample(0)])
+        labels = self.annotations([])
+        self.assertEqual(self.cli("--annotations", labels, monitor=False).returncode, 2)
+        self.assertFalse(self.output.exists())
+        self.write([sample(100)])
+        self.assertEqual(self.cli(*FLAGS, "--annotations", labels).returncode, 2)
+        self.assertFalse(self.output.exists())
+        self.write([sample(0, action=2), sample(100, action=2, skew=None)])
+        self.assertEqual(self.cli(*FLAGS, "--annotations", self.annotations([])).returncode, 2)
+        self.assertFalse(self.output.exists())
+
+    def test_review_gap_restarts_candidate_and_unlabeled_onset_remains_unverified(self):
+        rows = [sample(t) for t in (0, 100, 201, 301, 401, 501)]
+        self.write(rows)
+        self.cli(*FLAGS, "--annotations", self.annotations([])).check_returncode()
+        data = embedded(self.output)
+        self.assertEqual(data["review"]["events"], [
+            dict(start_index=2, index=4, start_ms=201, warning_ms=401, verdict="unverified"),
+        ])
+        self.assertEqual(data["review"]["counts"]["unverified"], 1)
+
+    def test_review_excludes_eye_only_alerts_and_untriggered_side_candidates(self):
+        self.write([sample(0), sample(100)])
+        self.cli(*FLAGS, "--annotations", self.annotations([])).check_returncode()
+        data = embedded(self.output)
+        self.assertEqual(data["starts"], [1])
+        self.assertEqual(data["review"], dict(counts=dict(false_alarm=0, supported=0, unverified=0), events=[]))
 
     def test_yawns_use_front_clock_and_skip_side_only_rows_without_changing_alerts(self):
         rows = [dict(sample(t + 5, ("closed_eye", "yawning"), skew=-5), timestamp_ms=t)

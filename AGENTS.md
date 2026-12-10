@@ -31,7 +31,7 @@
 | 分心分類 `src/distraction/` | 已提供 [SAM-DD 側拍推論權重](docs/distraction.md#已訓練的側拍權重)，可用 [Tester 分析](docs/distraction.md#tester-分心計時前的單幀分析)核對進入分心計時的單幀訊號 | 用實拍比對低頭誤判、右手傳訊息漏判及預警時間 |
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可分路計時、[回查側面動作](README.md#回查分心持續時間與警示起點)及[比對人工標註](README.md#用人工標註核對分心警示) | 以同步實拍及獨立標註核對誤報與未確認片段 |
 | 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | [離線計次提案](README.md#從正面觀測試算哈欠次數提案)支援獨立輸出與雙路回放，未接入警示音 | 與疲勞模組核對實拍遮擋及分隔條件 |
-| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)支援提示音，即時與回放都能對照側面動作、分數與預警，回放另列正面哈欠候選 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
+| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可對照動作、分數與預警。回放可看哈欠候選，並依[人工標註](README.md#用人工標註核對分心警示)篩選及定位分心警示 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
 | 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測 | 實拍核對低頭誤報，待 [Jetson 量測](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) |
 
 ## 跨模組約定
@@ -289,3 +289,9 @@
 - 接續 `0d24d61`，區段報告可加 [`--annotations`](README.md#用人工標註核對分心警示) 核對從分心候選段起點到首次警示的標註。讀取時同步計算觀測檔 SHA-256，避免跨錄影套用標註。未提供標註時沿用原輸出。未變更雙路格式、門檻、模型或疲勞分支 `ddbda15`。
 - Windows、Python 3.11。執行 `python -S -m unittest discover -s tests -p "test_episode*.py"` 通過 11 項，專案共 177 項免訓練測試通過。另以 51 筆合成雙路觀測跑完整命令，3,000、12,000、21,000 毫秒的警示依序判為誤報、有標註支持、待確認。第三段的標註剛好不含警示當下。
 - 以上只驗證判讀規則。下一步取得同時段正面及側面錄影、校時偏移和獨立標註，再回看片段。未測實車或 Jetson，也未計算實際誤報率及漏報率。
+
+### 2026-12-11｜回放篩選與定位分心警示｜feature/distraction｜整合提案
+
+- [回放頁](README.md#用人工標註核對分心警示)沿用 `948ed66` 的雜湊及標註核對規則，可在 `--monitor` 搭配 `--annotations`，按側面時間跳到候選段起點或首次警示。保留原本雙路警示跳轉、提示音及哈欠計次，未變更模型、預警門檻或疲勞分支 `ddbda15`。
+- Windows、Python 3.11。以 `python -S -m unittest discover -s tests -p "test_monitor_ui.py"` 通過 15 項，專案共 181 項免訓練測試通過。用 51 筆合成雙路觀測，側面晚 7 毫秒，回放的三次判讀與區段報告一致。無頭 Chrome 在 390 和 1,120 像素寬驗證篩選、暫停、定位及換幀後清除判讀。
+- 尚缺同步實拍與獨立標註，未測實車或 Jetson。接手時先核對雙路校時及原片時間，再檢查誤報和待確認片段。
