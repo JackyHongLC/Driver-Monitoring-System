@@ -54,17 +54,41 @@ class LiveCLITest(unittest.TestCase):
         self.read = stack.enter_context(patch.object(live, "read_pair"))
         self.read.side_effect = [((t, self.face), (t + 10, self.body)) for t in (9000, 9100, 9200)]
 
-    def cli(self, **options):
+    def cli(self, display=False, **options):
         args = dict(front=0, side=1, samples=3, tolerance_ms=10, fatigue=self.fatigue,
                     distraction=self.distraction, eye_ms=100, distraction_ms=200,
                     max_gap_ms=150, min_score=.7, output=self.output)
         args.update(options)
         argv = ["live"]
+        if display:
+            argv.append("--display")
         for key, value in args.items():
             argv.extend(["--" + key.replace("_", "-"), str(value)])
         self.stderr = io.StringIO()
         with patch("sys.argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(self.stderr):
             return live.main()
+
+    def test_display_stop_commits_current_attempt_and_closes_devices(self):
+        for skew in (5, 11):
+            with self.subTest(skew=skew), patch.object(live, "window") as window:
+                self.output = self.output.with_name(f"stop-{skew}.jsonl")
+                self.closed = False
+                self.read.reset_mock()
+                self.read.side_effect = [((9000, self.face), (9000 + skew, self.body))]
+                show = window.return_value.__enter__.return_value
+                show.return_value = False
+                self.assertEqual(self.cli(display=True), int(skew > 10))
+                window.assert_called_once_with(True)
+                window.return_value.__exit__.assert_called_once()
+                self.assertTrue(self.closed)
+                self.read.assert_called_once()
+                summary = json.loads(self.stderr.getvalue().splitlines()[-1])
+                self.assertTrue(summary["display"] and summary["stopped_by_user"])
+                self.assertEqual(summary["samples"], 1)
+                rows = [json.loads(line) for line in self.output.read_text(encoding="utf-8").splitlines()]
+                self.assertEqual(len(rows), 2 if skew > 10 else 1)
+                show.assert_called_once_with(rows[0])
+                self.assertEqual(rows[-1]["distraction"]["timestamp_ms"], skew)
 
     def test_summary_uses_each_clock_once_per_attempt_even_when_split(self):
         self.read.side_effect = [((9000, self.face), (9010, self.body)),
@@ -74,6 +98,7 @@ class LiveCLITest(unittest.TestCase):
         self.assertEqual(self.cli(samples=4), 0)
         summary = json.loads(self.stderr.getvalue().splitlines()[-1])
         self.assertEqual(summary["samples"], 4)
+        self.assertFalse(summary["display"] or summary["stopped_by_user"])
         self.assertEqual(summary["both_valid"], 2)
         self.assertEqual(summary["rows"], 5)
         self.assertEqual(summary["over_tolerance"], 1)

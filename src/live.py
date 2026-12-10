@@ -10,6 +10,7 @@ import numpy as np
 
 from .cameras import check_sampling, open_pair, read_pair
 from .monitor import load_predictors, observe
+from .ui.display import window
 from .warning.replay import add_thresholds, preview, validate_thresholds
 
 
@@ -77,6 +78,7 @@ def main():
     for name in ("fatigue", "distraction", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     add_thresholds(parser)
+    parser.add_argument("--display", action="store_true", help="Show warning states locally. Press Q or Esc to finish.")
     args = parser.parse_args()
     thresholds = dict(eye_ms=args.eye_ms, distraction_ms=args.distraction_ms,
                       max_gap_ms=args.max_gap_ms, min_score=args.min_score)
@@ -89,18 +91,25 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
         stream = args.output.open("x", encoding="utf-8")
         try:
-            with stream, open_pair(args.front, args.side) as (front, side):
+            with stream, window(args.display) as show, open_pair(args.front, args.side) as (front, side):
                 timing = TrialTiming()
                 capture = observations(front, side, samples=args.samples, tolerance_ms=args.tolerance_ms,
                                        fatigue=fatigue, distraction=distraction, timing=timing)
                 rows = 0
+                stop = False
                 start = perf_counter_ns()
                 for warning in preview(capture, **thresholds):
                     line = json.dumps(warning, allow_nan=False)
                     print(line, file=stream, flush=True)
                     print(line, flush=True)
                     rows += 1
+                    if not stop:
+                        stop = not show(warning)
+                    # The side row finishes a split attempt. Save it before closing.
+                    if stop and warning["distraction"] is not None:
+                        break
                 summary = timing.summary(rows, perf_counter_ns() - start, args.tolerance_ms, args.max_gap_ms)
+                summary.update(display=args.display, stopped_by_user=stop)
         except BaseException:
             args.output.unlink(missing_ok=True)
             raise

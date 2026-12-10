@@ -13,7 +13,7 @@
 | 正面眼嘴偵測 | [單幀轉接提案](src/fatigue/adapter.py) · [疲勞分支原範例](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/src/webcam_test.py) | YOLOv8 眼嘴框、類別與分數，格式待確認 |
 | 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [訓練](training/train_distraction.py) · [換機重測](training/evaluate_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
 | 閉眼與分心預警 | [離線計時提案](src/warning/replay.py) | 各路的時間、狀態與持續毫秒數，交給回放介面 |
-| 預警回放介面 | [讀取預警資料](src/ui/warnings.py) · [畫面與操作](src/ui/warnings.html) | 逐筆或跳至警示，支援離線展示。即時顯示及聲音待實作 |
+| 預警介面 | [即時面板](src/ui/panel.py) · [視窗控制](src/ui/display.py) · [回放資料](src/ui/warnings.py) · [網頁](src/ui/warnings.html) | 試跑可選擇開啟狀態視窗，結束後可用網頁逐筆查看。聲音待實作 |
 | 分心模型部署 | [匯出](src/distraction/__main__.py) · [多張比對](src/distraction/compare.py) · [換機核對](src/distraction/deployment.py) | ONNX、同名 JSON 清單與本機比對報告。Jetson Orin Nano 的 TensorRT FP16 推論待實測 |
 | [Jetson 部署步驟](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | [環境檢查](src/distraction/jetson.py) · [建置引擎](src/distraction/build_engine.py) · [比對分數](src/distraction/compare_engine.py) · [量測效能](src/distraction/benchmark_engine.py) | 核對分類與分數，再量測引擎延遲和 FPS。實機待測 |
 
@@ -28,6 +28,8 @@ python -m src.ui.warnings --output results/dual-warning.html
 ```
 
 連按兩次「下一次警示」。第 2.5 秒正面閉眼觸發，第 3 秒兩路同時觸發。拖到第 5 秒可看見正面無法判讀，第 6.5 秒側面沒有樣本。色帶按筆數排列，播放依時間戳推進。輸出檔已存在時請換檔名。
+
+有圖形桌面及支援視窗的 OpenCV 時，也可以執行 `python -m src.ui.display` 預覽同一段合成資料。畫面標記為 `SYNTHETIC DEMO`，不開啟鏡頭或載入權重。面板使用英文，`NO SAMPLE` 表示這筆缺少該路樣本，`UNKNOWN` 表示無法判讀，`CLEAR` 只表示該路計時歸零。
 
 ## 接上雙鏡頭後先檢查取像
 
@@ -52,9 +54,13 @@ python -m src.ui.warnings results/live.jsonl --output results/live.html
 
 第一行開啟兩支鏡頭，每次取像後依序推論並輸出預警。時間從第一次正面取像起算。同次取像超出容許差時拆成兩筆，無樣本的通道保留 `null`。取像間隔也包含推論耗時，若超過 `--max-gap-ms` 就會重新計時。請檢查間隔後再解讀預警。
 
-只儲存預警 JSONL，不保存影像。結束摘要的 `samples` 是取樣次數，`both_valid` 是符合時間差且兩路可讀的組數，`rows` 是預警列數。無有效配對時回傳 1，保留紀錄供排查。出錯或手動中斷會釋放鏡頭並移除未完成的輸出。第二行用完成的紀錄建立離線介面。尚未在實機量測速度或校準門檻。
+預設不開視窗。在第一行末尾加上 `--display` 可開啟 `LIVE TRIAL` 面板，逐筆顯示正面閉眼與側面分心狀態，不顯示或儲存影像。按 Q、Esc 或關閉視窗會完成當次取樣並保留預警 JSONL，超差拆成兩列時也會寫完第二列。無桌面環境請省略此選項。
+
+結束摘要的 `samples` 是實際取樣次數，`both_valid` 是符合時間差且兩路可讀的組數，`rows` 是預警列數。無有效配對時回傳 1，保留紀錄供排查。程式出錯或 Ctrl+C 中斷會釋放鏡頭並移除未完成的輸出。第二行用完成的紀錄建立離線介面。尚未在實機量測速度或校準門檻。
 
 試跑結束後，查看標準錯誤輸出的最後一行 JSON，換機比對時一起保留命令與摘要。
+
+摘要中的 `display` 記錄是否開啟面板，`stopped_by_user` 表示透過視窗結束。顯示耗時也計入試跑時間，跨電腦比對請使用相同顯示設定。
 
 | 想確認的事 | 如何判讀 |
 | --- | --- |

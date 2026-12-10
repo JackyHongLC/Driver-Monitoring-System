@@ -30,7 +30,7 @@
 | 疲勞偵測 `src/fatigue/` | 本分支新增單幀轉接提案，原疲勞分支未變動 | 與疲勞模組確認 YOLOv8 睜眼、閉眼、哈欠的類別對照與輸出格式 |
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可[離線展示](docs/distraction.md#課程展示)單幀範例或錄影回放結果 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可讀雙路 JSONL，分開計算閉眼與分心持續時間 | 用同步實拍資料校準並確認解除規則 |
-| 監測介面 [src/ui/warnings.py](src/ui/warnings.py) | [雙路離線回放](README.md#先看雙路預警展示)串接預警檔，支援跳至警示與合成展示 | 待確認即時顯示與聲音規則 |
+| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可預覽合成狀態，試跑支援選用即時面板 | 待測實際桌面、顯示延遲與聲音規則 |
 | 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已固定 [SAM-DD 選樣順序](docs/distraction.md#sam-dd-側拍研究樣本)，可[換機重測最佳權重](docs/distraction.md#換機後重測最佳權重)及[量測板端效能](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 待正式資料驗證、實機建置與量測 |
 
 ## 跨模組約定
@@ -198,3 +198,9 @@
 - `src.live` 在原有結束摘要增加各路取圖間隔、超出計時上限次數和每秒有效配對數。沿用 `6553e9c` 的命令和預警 JSONL 格式，無須修改介面。請分開看雙鏡頭試跑與單一 TensorRT 引擎的量測。
 - Windows CPU 免訓練測試 101 項通過。可用 `python -m unittest discover -s tests -p "test_live_cli.py"` 重跑。合成時鐘在上限 150 毫秒時，正面三個間隔皆為 150，側面為 170、130、140，兩路超限次數分別為 0、1。另用兩段合成影片和隨機權重驗證超差拆列後仍能產生預警頁面。
 - 模擬時鐘僅驗證統計邏輯，未測實體攝影機與 Jetson。接上實機後保留同一組參數和摘要，檢查各路 `over_gap` 與 `readable`，再調整推論速度或鏡頭設定。
+
+### 2026-12-10｜雙路即時狀態面板｜feature/distraction｜整合提案
+
+- `python -m src.ui.display` 用合成案例預覽。沿用 `4764888` 的雙鏡頭命令並加 `--display` 可看實際試跑狀態。預設無視窗，預警 JSONL 格式不變。面板只讀狀態，不另開鏡頭，請勿同時執行疲勞分支 `ddbda15` 的獨立攝影機範例。
+- Windows CPU 免訓練測試 108 項通過。用 `python -m unittest discover -s tests -p "test_live*.py"` 重測。兩段合成影片、隨機權重與模擬視窗完成 3 次取樣、4 次面板繪製與 HTML 回放。另檢視雙警示及缺樣本畫板，測過關窗、按鍵退出、超差拆列寫完及例外釋放。
+- 視窗操作採模擬，未開實體攝影機或原生桌面視窗。待實機確認 OpenCV 視窗後端及按鍵，對照顯示開關兩組取樣間隔與每秒有效配對數。尚未測試 Jetson 或驗證實拍準確度。
