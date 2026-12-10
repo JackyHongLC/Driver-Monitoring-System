@@ -121,7 +121,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("front", "side", "fatigue", "output"):
         parser.add_argument("--" + name, type=Path, required=name in ("front", "side"))
-    parser.add_argument("--distraction", type=Path, help="Side-view checkpoint or ONNX with .onnx.json manifest")
+    parser.add_argument("--distraction", type=Path, help="Side-view checkpoint, ONNX or local TensorRT engine with manifest")
     parser.add_argument("--check-sync", action="store_true", help="Check video timing without models or output")
     parser.add_argument("--tolerance-ms", type=int, required=True, help="Maximum allowed difference in ms")
     parser.add_argument("--side-offset-ms", type=int, default=0, help="Positive if the side recording starts later")

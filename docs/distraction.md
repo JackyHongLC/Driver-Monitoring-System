@@ -322,6 +322,21 @@ python3 -m src.distraction.benchmark_engine results/orin-run-01/model.engine res
 
 計時格式依 [NVIDIA TensorRT 10.3 的匯出程式](https://github.com/NVIDIA/TensorRT/blob/release/10.3/samples/common/sampleReporting.cpp#L291-L340)，已排除暖機。若版本或輸出不同，請先核對原始紀錄。展示時將這組數字標為「單一分心引擎」。攝影機取像、前處理、疲勞偵測、預警與顯示都在量測範圍外，整合後另測整機延遲、FPS 和掉幀。
 
+### 10. 用板端引擎試跑側面分心分類
+
+完成第 7、8 節後，保留同一塊板子建置的 `model.engine` 和 `model.engine.json`。只載入可信的本機檔案，雜湊只能核對內容是否相符。先用有使用權的側拍影像確認分類與分數，再試錄影。
+
+```sh
+python3 -m src.distraction results/orin-run-01/model.engine results/frame.jpg
+python3 -m src.distraction.replay results/orin-run-01/model.engine results/side.mp4 --output results/side-engine.jsonl
+```
+
+這條路徑需要板端 Python 能匯入 `tensorrt`、支援 CUDA 的 PyTorch 和相容的 torchvision。推論採用 [TensorRT 10 的具名張量 API](https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/api/tensorrt-8x-to-10x-python-api.html)。引擎內部可採 FP16，輸入 `image` 和輸出 `logits` 須維持清單指定的固定形狀及 GPU 線性 float32 格式。程式載入前檢查引擎雜湊及來源規格，載入後檢查實際介面。格式或執行環境不符時會停止。
+
+每次執行共用一個引擎、執行環境及一組 GPU 緩衝區，依序處理各幀。前處理、類別表、softmax 和缺幀格式沿用原本流程。要測[雙路錄影](../README.md#雙視角錄影回放整合提案)或[雙鏡頭](../README.md#雙鏡頭推論試跑提案)，只替換 `--distraction` 的路徑。正面眼嘴模型和兩路取像照常分開。
+
+目前只完成合成測試，尚未在 Jetson 執行 TensorRT。第 8 節比對的是 `trtexec`，仍需在目標板用相同樣本核對上述 Python 推論結果，再量測雙路延遲、FPS 與缺幀。
+
 ## 用錄影測試分心分類
 
 在已安裝 `requirements-distraction.txt` 的電腦上，將獲授權的影片放入 `results/`。舊環境若缺 OpenCV，請更新專題相依套件。以下指令在 CPU 上讀取本機影片，將每筆觀測寫進新的 UTF-8 JSONL 檔。影片和結果請留在本機。

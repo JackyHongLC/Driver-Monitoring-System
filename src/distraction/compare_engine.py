@@ -4,11 +4,10 @@ import hashlib
 import json
 import math
 from pathlib import Path
-import re
 import subprocess
 from tempfile import TemporaryDirectory
 
-from .deployment import PROFILES, manifest_path, model_spec, sha256
+from .deployment import sha256, verify_engine
 from .jetson import inspect_environment
 
 
@@ -48,21 +47,13 @@ def run_sample(binary, engine, payload, spec):
 
 
 def load_reference(engine, bundle):
-    receipt = json.loads(manifest_path(engine).read_text(encoding="utf-8"))
+    receipt = verify_engine(engine)
     raw = (bundle / "reference.json").read_bytes()
     reference = json.loads(raw)
-    if not isinstance(reference, dict) or not isinstance(receipt, dict):
-        raise ValueError("引擎清單或參考報告格式不符")
-    profile = reference.get("profile")
-    digest = reference.get("onnx_sha256")
-    if profile not in PROFILES or not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
-        raise ValueError("缺少有效的來源模型資訊")
-    spec = model_spec(digest, profile)
-    codes = spec["codes"]
-    if receipt.get("source") != spec or reference.get("codes") != codes:
-        raise ValueError("引擎來源、類別或前處理與電腦端不符")
-    if not engine.stat().st_size or sha256(engine) != receipt.get("engine_sha256"):
-        raise ValueError("引擎檔案為空或 SHA-256 不符")
+    spec = receipt["source"]
+    if not isinstance(reference, dict) or any(reference.get(key) != spec[key]
+                                              for key in ("profile", "onnx_sha256", "codes")):
+        raise ValueError("引擎來源或類別與電腦端不符")
     samples = reference.get("samples")
     if (reference.get("passed") is not True or not isinstance(samples, list)
             or not samples or len(samples) != reference.get("count")):

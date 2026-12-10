@@ -61,7 +61,7 @@ def replay(model, video, output, *, fps=None, max_gap_ms=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", type=Path, help="PyTorch checkpoint or ONNX file with its .onnx.json manifest")
+    parser.add_argument("model", type=Path, help="PyTorch checkpoint, ONNX or local TensorRT engine with manifest")
     parser.add_argument("video", type=Path)
     parser.add_argument("--output", required=True, type=Path, help="New local JSONL file")
     parser.add_argument("--fps", type=float, help="Override timestamps for known constant-rate video")
@@ -70,7 +70,7 @@ def main():
     try:
         model = load_inference_model(args.model)
         summary = replay(model, args.video, args.output, fps=args.fps, max_gap_ms=args.max_gap_ms)
-    except (OSError, ValueError, cv2.error) as error:
+    except (OSError, ValueError, RuntimeError, cv2.error) as error:
         parser.error(str(error))
     print(json.dumps({"profile": model.profile, **summary}, indent=2))
 

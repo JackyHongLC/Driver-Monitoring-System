@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 
 
 LABELS = (
@@ -67,6 +68,26 @@ def verify(model, expected_profile=None):
     if data != expected:
         raise ValueError("類別順序、前處理或模型規格與此版本不符")
     return data
+
+
+def verify_engine(engine, payload=None):
+    """Check the build receipt against the engine bytes and this project's static model spec."""
+    receipt = json.loads(manifest_path(engine).read_text(encoding="utf-8"))
+    spec = receipt.get("source") if isinstance(receipt, dict) else None
+    if not isinstance(spec, dict):
+        raise ValueError("引擎清單缺少來源模型規格")
+    profile, digest = spec.get("profile"), spec.get("onnx_sha256")
+    if (not isinstance(profile, str) or profile not in PROFILES
+            or not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+            or spec != model_spec(digest, profile)):
+        raise ValueError("引擎清單的來源、類別順序或前處理與此版本不符")
+    if payload is None:
+        actual = sha256(engine) if engine.stat().st_size else None
+    else:
+        actual = hashlib.sha256(payload).hexdigest() if payload else None
+    if not actual or actual != receipt.get("engine_sha256"):
+        raise ValueError("引擎檔案為空或 SHA-256 不符")
+    return receipt
 
 
 def main():

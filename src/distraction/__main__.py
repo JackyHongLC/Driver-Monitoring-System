@@ -50,18 +50,18 @@ def export_onnx(model, sample, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", type=Path, help="PyTorch checkpoint or ONNX file with its .onnx.json manifest")
+    parser.add_argument("model", type=Path, help="PyTorch checkpoint, ONNX or local TensorRT engine with manifest")
     parser.add_argument("image", type=Path)
     parser.add_argument("--export-onnx", action="store_true")
     args = parser.parse_args()
-    if args.export_onnx and args.model.suffix.lower() == ".onnx":
+    if args.export_onnx and args.model.suffix.lower() in (".onnx", ".engine"):
         parser.error("--export-onnx 請輸入 PyTorch 權重")
     try:
         model = load_inference_model(args.model)
         with Image.open(args.image) as source:
             image = source.convert("RGB")
         prediction = predict_frame(model, np.asarray(image)[:, :, ::-1], timestamp_ms=0)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RuntimeError) as error:
         parser.error(str(error))
     print(json.dumps(prediction, ensure_ascii=False, indent=2))
     if args.export_onnx:

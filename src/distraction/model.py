@@ -10,6 +10,7 @@ from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
 
 from .deployment import CODES, LABELS, MEAN, PROFILES, SIZE, STD
 from .onnx_runtime import load_session, run_logits
+from .trt_runtime import TensorRTClassifier
 
 # Preserve both sides of the frame. Flipping would swap left/right action classes.
 PREPROCESS = transforms.Compose([
@@ -55,9 +56,11 @@ class OnnxClassifier:
 
 
 def load_inference_model(path: Path):
-    """Select the exported graph only for inference. Keep checkpoint loading separate."""
+    """Keep inference-only formats out of the training checkpoint loader."""
     if path.suffix.lower() == ".onnx":
         return OnnxClassifier(path)
+    if path.suffix.lower() == ".engine":
+        return TensorRTClassifier(path)
     return load_model(path)
 
 
@@ -72,7 +75,7 @@ def predict_frame(model, frame_bgr: np.ndarray | None, timestamp_ms: int):
         raise ValueError("輸入須為 H × W × 3 的 uint8 BGR 畫面。")
     image = Image.fromarray(frame_bgr[:, :, ::-1].copy())
     batch = PREPROCESS(image).unsqueeze(0)
-    if not isinstance(model, OnnxClassifier):
+    if not isinstance(model, (OnnxClassifier, TensorRTClassifier)):
         batch = batch.to(next(model.parameters()).device)
     probs = model(batch).softmax(dim=1)[0].tolist()
     index = int(np.argmax(probs))

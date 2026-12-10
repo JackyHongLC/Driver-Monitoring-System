@@ -128,7 +128,7 @@ def main():
     for name in ("fatigue", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--distraction", type=Path, required=True,
-                        help="Side-view checkpoint or ONNX with .onnx.json manifest")
+                        help="Side-view checkpoint, ONNX or local TensorRT engine with manifest")
     parser.add_argument("--monitor-output", type=Path, help="Also save dual-view observation JSONL for replay.")
     add_thresholds(parser)
     parser.add_argument("--display", action="store_true", help="Show warnings and side actions. Press Q or Esc to finish.")
