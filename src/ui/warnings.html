@@ -46,6 +46,7 @@
   button:hover:not(:disabled),select:hover { border-color:#174d6a; background:#edf5fa }
   #play { background:#174d6a; color:white; border-color:#174d6a; min-width:100px }
   #play:hover:not(:disabled) { background:#10384e }
+  #sound[aria-pressed="true"] { border-color:#21877c; background:#e1f5ef; color:#09675e }
   button:disabled { opacity:.45; cursor:default }
   :focus-visible { outline:3px solid #be6800; outline-offset:3px }
   nav label { margin-left:auto; color:#4c6474; font-size:15px }
@@ -61,8 +62,8 @@
     .stamp,.hint,header p,footer { font-size:14px }
     nav { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; padding-top:12px }
     button,#play { min-width:0; padding:7px 2px; font-size:15px }
-    #jump { grid-column:span 2 }
-    nav label { grid-column:span 2; text-align:right }
+    #jump,#sound { grid-column:span 2 }
+    nav label { grid-column:1/-1; text-align:right }
     select { min-height:38px }
     .legend { margin-bottom:12px; gap:4px 12px }
   }
@@ -107,6 +108,7 @@
       <button id="prev">上一筆</button><button id="play">播放</button>
       <button id="next">下一筆</button><button id="restart">重播</button>
       <button id="jump">下一次警示</button>
+      <button id="sound" aria-label="警示提示音" aria-pressed="false">提示音關閉</button>
       <label>播放速度 <select id="speed"><option value=".25">0.25 倍</option><option value=".5">0.5 倍</option><option value="1" selected>原速</option><option value="2">2 倍</option></select></label>
     </nav>
   </section>
@@ -115,7 +117,7 @@
 <script id="data" type="application/json">/* WARNING_DATA */</script>
 <script>
 const get = id => document.getElementById(id)
-const {example, rows} = JSON.parse(get('data').textContent)
+const {example, rows, starts} = JSON.parse(get('data').textContent)
 const states = {
   clear: ['未觸發', '此路計時已歸零。'],
   pending: ['正在累積', '持續時間尚未達到此路門檻。'],
@@ -156,17 +158,57 @@ new ResizeObserver(() => {
   drawTrack('sideTrack', 'distraction')
 }).observe(document.querySelector('.bands'))
 
-// A placeholder from a different frame rate cannot end an ongoing warning.
-const starts = []
-const active = {closed_eye:false, distraction:false}
-rows.forEach((row, i) => {
-  for (const key of ['closed_eye', 'distraction']) {
-    if (row[key] === null) continue
-    const warning = row[key].state === 'warning'
-    if (warning && !active[key] && starts.at(-1) !== i) starts.push(i)
-    active[key] = warning
+// Both the jump button and playback use the same warning starts from Python.
+const sound = get('sound')
+const warningStarts = new Set(starts)
+const AudioEngine = window.AudioContext || window.webkitAudioContext
+let audio = null
+let tone = null
+
+function silence() {
+  tone?.disconnect?.()
+  tone = null
+}
+function setSound(enabled, unavailable = false) {
+  if (!enabled) silence()
+  sound.setAttribute('aria-pressed', String(enabled))
+  sound.setAttribute('aria-label', unavailable ? '提示音不可用' : '警示提示音')
+  sound.disabled = unavailable
+  sound.textContent = unavailable ? '提示音不可用' : enabled ? '提示音開啟' : '提示音關閉'
+}
+if (!AudioEngine) setSound(false, true)
+sound.onclick = async () => {
+  if (sound.getAttribute('aria-pressed') === 'true') return setSound(false)
+  try {
+    sound.disabled = true
+    audio ??= new AudioEngine()
+    if (audio.state !== 'running') await audio.resume()
+    const ready = audio.state === 'running'
+    setSound(ready, !ready)
+  } catch {
+    setSound(false, true)
   }
-})
+}
+function chime() {
+  if (sound.getAttribute('aria-pressed') !== 'true') return
+  if (audio.state !== 'running') return setSound(false)
+  try {
+    silence()
+    const now = audio.currentTime
+    const gain = audio.createGain()
+    gain.gain.setValueAtTime(0, now)
+    gain.gain.linearRampToValueAtTime(.035, now + .01)
+    gain.gain.linearRampToValueAtTime(0, now + .14)
+    tone = audio.createOscillator()
+    tone.frequency.value = 660
+    tone.connect(gain)
+    gain.connect(audio.destination)
+    tone.start(now)
+    tone.stop(now + .15)
+  } catch {
+    setSound(false, true)
+  }
+}
 
 const last = rows.length - 1
 let index = 0
@@ -195,9 +237,10 @@ function show(i) {
   get('jump').disabled = !starts.length || i >= starts.at(-1)
 }
 
-function pause() {
+function pause(finished = false) {
   clearTimeout(timer)
   timer = null
+  if (!finished) silence()
   get('play').textContent = '播放'
 }
 function seek(i) {
@@ -211,11 +254,12 @@ function play() {
   const speed = Number(get('speed').value)
   get('play').textContent = '暫停'
   function schedule() {
-    if (index === last) return pause()
+    if (index === last) return pause(true)
     const due = start + (rows[index + 1].timestamp_ms - origin) / speed
     const wait = Math.max(0, due - performance.now())
     timer = setTimeout(() => {
       show(index + 1)
+      if (warningStarts.has(index)) chime()
       schedule()
     }, wait)
   }

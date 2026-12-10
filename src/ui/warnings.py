@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from ..distraction.demo import observations
+from ..warning.onsets import WarningOnsets
 from ..warning.replay import preview
 
 
@@ -70,7 +71,10 @@ def validated(rows):
 
 def render(source, output):
     rows = example_rows() if source is None else observations(source)
-    data = dict(example=source is None, rows=list(validated(rows)))
+    clean = list(validated(rows))
+    tracker = WarningOnsets()
+    starts = [i for i, row in enumerate(clean) if tracker.update(row)]
+    data = dict(example=source is None, rows=clean, starts=starts)
     template = Path(__file__).with_name("warnings.html").read_text(encoding="utf-8")
     payload = json.dumps(data, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     output.parent.mkdir(parents=True, exist_ok=True)

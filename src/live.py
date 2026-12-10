@@ -11,6 +11,7 @@ import numpy as np
 from .cameras import check_sampling, open_pair, read_pair
 from .monitor import load_predictors, observe
 from .ui.display import window
+from .warning.onsets import WarningOnsets
 from .warning.replay import add_thresholds, preview, validate_thresholds
 
 
@@ -79,6 +80,7 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     add_thresholds(parser)
     parser.add_argument("--display", action="store_true", help="Show warning states locally. Press Q or Esc to finish.")
+    parser.add_argument("--bell", action="store_true", help="Request a terminal bell on each new warning row.")
     args = parser.parse_args()
     thresholds = dict(eye_ms=args.eye_ms, distraction_ms=args.distraction_ms,
                       max_gap_ms=args.max_gap_ms, min_score=args.min_score)
@@ -97,24 +99,33 @@ def main():
                                        fatigue=fatigue, distraction=distraction, timing=timing)
                 rows = 0
                 stop = False
+                onsets = WarningOnsets()
+                bell = args.bell and sys.stderr.isatty()
+                bell_requests = 0
                 start = perf_counter_ns()
                 for warning in preview(capture, **thresholds):
                     line = json.dumps(warning, allow_nan=False)
                     print(line, file=stream, flush=True)
                     print(line, flush=True)
                     rows += 1
+                    if onsets.update(warning) and bell and not stop:
+                        print("\a", end="", file=sys.stderr, flush=True)
+                        bell_requests += 1
                     if not stop:
                         stop = not show(warning)
                     # The side row finishes a split attempt. Save it before closing.
                     if stop and warning["distraction"] is not None:
                         break
                 summary = timing.summary(rows, perf_counter_ns() - start, args.tolerance_ms, args.max_gap_ms)
-                summary.update(display=args.display, stopped_by_user=stop)
+                summary.update(display=args.display, stopped_by_user=stop, warning_starts=onsets.counts,
+                               bell_requested=args.bell, bell_requests=bell_requests)
         except BaseException:
             args.output.unlink(missing_ok=True)
             raise
     except (ImportError, OSError, ValueError, RuntimeError, KeyError, cv2.error) as error:
         parser.error(str(error))
+    if bell_requests:
+        print(file=sys.stderr)
     print(json.dumps(summary), file=sys.stderr)
     return 0 if summary["both_valid"] else 1
 

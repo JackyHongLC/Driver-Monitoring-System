@@ -29,6 +29,7 @@ class WarningUITest(unittest.TestCase):
         payload = embedded(self.output)
         self.assertIs(payload["example"], True)
         self.assertEqual(payload["rows"], example_rows())
+        self.assertEqual(payload["starts"], [5, 6])
         states = [tuple(row[key]["state"] if row[key] is not None else None
                         for key in ("closed_eye", "distraction")) for row in payload["rows"]]
         warning = states.index(("warning", "warning"))
@@ -49,10 +50,27 @@ class WarningUITest(unittest.TestCase):
         payload = embedded(self.output)
         self.assertIs(payload["example"], False)
         self.assertEqual(payload["rows"], warnings)
+        self.assertEqual(payload["starts"], [1, 2])
         self.assertEqual(payload["rows"][1]["closed_eye"]["state"], "warning")
         self.assertEqual(payload["rows"][1]["distraction"]["state"], "pending")
         self.assertEqual(payload["rows"][2]["distraction"]["timestamp_ms"], 205)
         self.assertEqual(payload["rows"][2]["distraction"]["elapsed_ms"], 200)
+
+    def test_same_row_alerts_and_unpaired_placeholders_have_one_jump_target(self):
+        _, distracted, missing = observations(None)
+        rows = []
+        for time in (0, 100, 150, 200, 250):
+            boxes = None if time == 200 else [dict(label="closed_eye", confidence=.9)]
+            face = dict(timestamp_ms=time, valid=boxes is not None, detections=boxes)
+            side = dict(missing if time == 150 else distracted, timestamp_ms=time)
+            skew = None if time in (150, 200) else 0
+            rows.append(dict(timestamp_ms=time, skew_ms=skew, fatigue=face, distraction=side))
+        warnings = list(preview(rows, eye_ms=100, distraction_ms=100, max_gap_ms=100, min_score=.75))
+        self.assertIsNone(warnings[2]["distraction"])
+        self.assertIsNone(warnings[3]["closed_eye"])
+        self.source.write_text("\n".join(map(json.dumps, warnings)), encoding="utf-8")
+        render(self.source, self.output)
+        self.assertEqual(embedded(self.output)["starts"], [1])
 
     def test_invalid_rows_never_publish_html(self):
         rows = example_rows()

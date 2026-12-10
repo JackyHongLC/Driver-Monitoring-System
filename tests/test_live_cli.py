@@ -54,7 +54,7 @@ class LiveCLITest(unittest.TestCase):
         self.read = stack.enter_context(patch.object(live, "read_pair"))
         self.read.side_effect = [((t, self.face), (t + 10, self.body)) for t in (9000, 9100, 9200)]
 
-    def cli(self, display=False, **options):
+    def cli(self, display=False, bell=False, terminal=False, **options):
         args = dict(front=0, side=1, samples=3, tolerance_ms=10, fatigue=self.fatigue,
                     distraction=self.distraction, eye_ms=100, distraction_ms=200,
                     max_gap_ms=150, min_score=.7, output=self.output)
@@ -62,11 +62,30 @@ class LiveCLITest(unittest.TestCase):
         argv = ["live"]
         if display:
             argv.append("--display")
+        if bell:
+            argv.append("--bell")
         for key, value in args.items():
             argv.extend(["--" + key.replace("_", "-"), str(value)])
         self.stderr = io.StringIO()
-        with patch("sys.argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(self.stderr):
+        self.stderr.isatty = lambda: terminal
+        self.stdout = io.StringIO()
+        with patch("sys.argv", argv), redirect_stdout(self.stdout), redirect_stderr(self.stderr):
             return live.main()
+
+    def test_bell_only_for_opted_in_terminal_and_once_per_onset_row(self):
+        for bell, terminal, duration, expected in ((False, True, 100, 0), (True, False, 100, 0),
+                                                   (True, True, 100, 1), (True, True, 200, 2)):
+            with self.subTest(bell=bell, terminal=terminal, duration=duration):
+                self.output = self.output.with_name(f"{bell}-{terminal}-{duration}.jsonl")
+                self.read.side_effect = [((t, self.face), (t + 10, self.body)) for t in (9000, 9100, 9200)]
+                self.assertEqual(self.cli(bell=bell, terminal=terminal, distraction_ms=duration), 0)
+                self.assertEqual(self.stderr.getvalue().count("\a"), expected)
+                summary = json.loads(self.stderr.getvalue().splitlines()[-1])
+                self.assertEqual(summary["warning_starts"], {"closed_eye": 1, "distraction": 1})
+                self.assertEqual(summary["bell_requested"], bell)
+                self.assertEqual(summary["bell_requests"], expected)
+                self.assertNotIn("\a", self.stdout.getvalue())
+                self.assertEqual(self.output.read_text(encoding="utf-8"), self.stdout.getvalue())
 
     def test_display_stop_commits_current_attempt_and_closes_devices(self):
         for skew in (5, 11):
@@ -160,7 +179,7 @@ class LiveCLITest(unittest.TestCase):
         self.assertEqual([r["distraction"]["state"] for r in rows], ["pending", "pending", "warning"])
         page = self.output.with_suffix(".html")
         render(self.output, page)
-        self.assertEqual(embedded(page), {"example": False, "rows": rows})
+        self.assertEqual(embedded(page), {"example": False, "rows": rows, "starts": [1, 2]})
 
     def test_unreadable_or_late_pairs_never_count_as_synchronized(self):
         self.read.side_effect = [((9000, None), (9005, self.body)),
