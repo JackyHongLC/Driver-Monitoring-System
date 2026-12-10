@@ -10,12 +10,17 @@ from .deployment import PROFILES
 EXAMPLES = Path(__file__).resolve().parents[2] / "docs" / "distraction-examples.json"
 
 
-def observations(source):
+def observations(source, *, digest=None):
     if source is None:
         yield from json.loads(EXAMPLES.read_text(encoding="utf-8"))
         return
-    with source.open(encoding="utf-8-sig") as stream:
+    # Preserve line endings and the optional BOM when hashing the exact input we replay.
+    with source.open(encoding="utf-8", newline="") as stream:
         for number, line in enumerate(stream, 1):
+            if digest is not None:
+                digest.update(line.encode("utf-8"))
+            if number == 1:
+                line = line.removeprefix("\ufeff")
             try:
                 yield json.loads(line)
             except ValueError as error:

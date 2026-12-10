@@ -162,6 +162,28 @@ python -m src.warning.episodes results/monitor.jsonl --eye-ms 1000 --distraction
 
 `end_reason` 區分正常駕駛（`clear`）、低信心（`low_confidence`）、讀取無效（`unreadable`）和錄影結束（`end_of_stream`）。若下一個側面樣本 `next_sample_ms` 與上一筆相隔過久，優先標記 `gap`。只有正面取樣的列不影響側面計時。請對照原片確認是否誤報，單張圖片無法判斷持續時間。
 
+### 用人工標註核對分心警示
+
+先看側面原片，獨立標出確定正常或分心的時段，遮擋及看不清楚的時段留空。使用 `distraction.timestamp_ms` 的校正時間。若以 `src.monitor` 的側面影片時間標註，請加上 `max(0, side_offset_ms)`。例如偏移量為 200 毫秒，側面原片第 800 毫秒對應標註第 1,000 毫秒。
+
+用 `(Get-FileHash results/monitor.jsonl -Algorithm SHA256).Hash` 取得觀測檔雜湊。將下方合成範例的雜湊和時段換成實際值，存成 UTF-8 的 `results/side-labels.json`。每段含起點、不含終點，按時間排序且不可重疊。觀測檔與標註檔一起留在本機，檔案內容或換行變動都會影響雜湊。
+
+```json
+{
+  "monitor_sha256": "填入對應觀測檔的 SHA-256",
+  "intervals": [
+    {"start_ms": 1000, "end_ms": 4000, "state": "normal"},
+    {"start_ms": 5000, "end_ms": 9000, "state": "distracted"}
+  ]
+}
+```
+
+```sh
+python -m src.warning.episodes results/monitor.jsonl --annotations results/side-labels.json --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/episodes-reviewed.json
+```
+
+`review.counts` 只統計已觸發的分心警示。從 `start_ms` 到首次 `warning_ms`（含當下）全程標為正常才算誤報（`false_alarm`），全程分心則有標註支持（`supported`）。標註缺漏或狀態轉換都列為待確認（`unverified`）。已觸發的區段才有 `verdict` 欄位。這項核對只判斷分心警示，無法衡量漏報或確認動作類別是否正確。
+
 ## 從正面觀測試算哈欠次數（提案）
 
 使用錄影回放的 `monitor.jsonl`，或把下方輸入換成雙鏡頭試跑另存的 `results/live-monitor.jsonl`。預警檔 `warnings.jsonl` 和 `live.jsonl` 沒有眼嘴框。以下數值只示範操作，尚未用實拍校準。

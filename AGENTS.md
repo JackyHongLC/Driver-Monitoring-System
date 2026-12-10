@@ -29,7 +29,7 @@
 | 雙鏡頭 [取像](src/cameras.py) 與 [推論](src/live.py) | [試跑提案](README.md#雙鏡頭推論試跑提案)可另存雙路觀測，分路統計取樣間隔與預警運算完成時的延遲 | 實機確認鏡頭位置、時間差、斷線處理與顯示及寫檔的影響 |
 | 疲勞偵測 `src/fatigue/` | 本分支新增單幀轉接提案，原疲勞分支未變動 | 與疲勞模組確認 YOLOv8 睜眼、閉眼、哈欠的類別對照與輸出格式 |
 | 分心分類 `src/distraction/` | 已提供 [SAM-DD 側拍推論權重](docs/distraction.md#已訓練的側拍權重)，可用 [Tester 分析](docs/distraction.md#tester-分心計時前的單幀分析)核對進入分心計時的單幀訊號 | 用實拍比對低頭誤判、右手傳訊息漏判及預警時間 |
-| 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可分路計時，另可[回查側面動作與警示起點](README.md#回查分心持續時間與警示起點) | 用同步實拍核對誤報持續時間與中斷原因 |
+| 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可分路計時、[回查側面動作](README.md#回查分心持續時間與警示起點)及[比對人工標註](README.md#用人工標註核對分心警示) | 以同步實拍及獨立標註核對誤報與未確認片段 |
 | 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | [離線計次提案](README.md#從正面觀測試算哈欠次數提案)支援獨立輸出與雙路回放，未接入警示音 | 與疲勞模組核對實拍遮擋及分隔條件 |
 | 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)支援提示音，即時與回放都能對照側面動作、分數與預警，回放另列正面哈欠候選 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
 | 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測 | 實拍核對低頭誤報，待 [Jetson 量測](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) |
@@ -283,3 +283,9 @@
 - 接續 `051f4af`，以[區段報告](README.md#回查分心持續時間與警示起點)回查雙路觀測。沿用既有預警計時與側面時間戳，保留未觸發的短段。未改動模型、門檻、雙路格式或疲勞分支 `ddbda15`。
 - Windows、Python 3.11。以 `python -S -m unittest discover -s tests -p "test_episodes*.py"` 通過 6 項合成測試，全專案 172 項免訓練測試通過。內建雙路示例的 17 筆觀測中，側面從 1,000 到 4,000 毫秒持續分心，首次警示在 3,000 毫秒，與回放介面一致。合成 SAM-DD 低頭案例在 400 毫秒因低信心中斷，500 毫秒重新起算。
 - 下一步用已校時的正面與側面實拍對照候選段，標記正常駕駛與實際動作後再統計誤報。尚無同步實拍或 Jetson 實測。
+
+### 2026-12-11｜分心警示與人工時間標註｜feature/distraction｜整合提案
+
+- 接續 `0d24d61`，區段報告可加 [`--annotations`](README.md#用人工標註核對分心警示) 核對從分心候選段起點到首次警示的標註。讀取時同步計算觀測檔 SHA-256，避免跨錄影套用標註。未提供標註時沿用原輸出。未變更雙路格式、門檻、模型或疲勞分支 `ddbda15`。
+- Windows、Python 3.11。執行 `python -S -m unittest discover -s tests -p "test_episode*.py"` 通過 11 項，專案共 177 項免訓練測試通過。另以 51 筆合成雙路觀測跑完整命令，3,000、12,000、21,000 毫秒的警示依序判為誤報、有標註支持、待確認。第三段的標註剛好不含警示當下。
+- 以上只驗證判讀規則。下一步取得同時段正面及側面錄影、校時偏移和獨立標註，再回看片段。未測實車或 Jetson，也未計算實際誤報率及漏報率。

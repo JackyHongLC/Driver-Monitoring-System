@@ -1,11 +1,13 @@
 """Locate side-view distraction intervals and first warnings in a monitor replay."""
 import argparse
+import hashlib
 from itertools import tee
 import json
 from pathlib import Path
 
 from ..distraction.demo import observations
 from .replay import add_thresholds, preview
+from .review import review_file
 
 
 def episodes(rows, *, eye_ms, distraction_ms, max_gap_ms, min_score):
@@ -56,15 +58,19 @@ def episodes(rows, *, eye_ms, distraction_ms, max_gap_ms, min_score):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Dual-view monitor JSONL")
+    parser.add_argument("--annotations", type=Path, help="Manual side-view intervals on the monitor clock (JSON)")
     parser.add_argument("--output", type=Path, required=True, help="New JSON report")
     add_thresholds(parser)
     args = parser.parse_args()
     thresholds = dict(eye_ms=args.eye_ms, distraction_ms=args.distraction_ms,
                       max_gap_ms=args.max_gap_ms, min_score=args.min_score)
     try:
-        data = list(episodes(observations(args.source), **thresholds))
+        digest = hashlib.sha256() if args.annotations is not None else None
+        data = list(episodes(observations(args.source, digest=digest), **thresholds))
         report = dict(thresholds=thresholds, warning_count=sum(e["warning_ms"] is not None for e in data),
                       episodes=data)
+        if digest is not None:
+            report["review"] = review_file(data, digest.hexdigest(), args.annotations)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("x", encoding="utf-8") as stream:
             json.dump(report, stream, ensure_ascii=False, allow_nan=False, indent=2)
