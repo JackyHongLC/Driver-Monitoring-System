@@ -9,6 +9,7 @@
 | 想修改的功能 | 從哪裡開始 | 交給下一個模組的內容 |
 | --- | --- | --- |
 | 檢查雙鏡頭與對齊錄影 | [雙鏡頭取像](src/cameras.py) · [讀取影格](src/video.py) · [雙路回放](src/monitor.py) | 正面給疲勞、側面給分心。錄影可配對推論，實機可先檢查取像 |
+| 雙鏡頭推論試跑 | [取像與計時](src/live.py) | 逐筆輸出預警，結束後可產生回放頁面。實機效能待測 |
 | 正面眼嘴偵測 | [單幀轉接提案](src/fatigue/adapter.py) · [疲勞分支原範例](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/src/webcam_test.py) | YOLOv8 眼嘴框、類別與分數，格式待確認 |
 | 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [訓練](training/train_distraction.py) · [換機重測](training/evaluate_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
 | 閉眼與分心預警 | [離線計時提案](src/warning/replay.py) | 各路的時間、狀態與持續毫秒數，交給回放介面 |
@@ -38,7 +39,20 @@ python -m src.cameras --front 0 --side 1 --samples 60 --tolerance-ms 20
 
 這會開啟兩支攝影機，取樣後釋放，不儲存畫面或載入模型。`both_readable` 是雙路可讀次數，`within_tolerance` 和 `over_tolerance` 分別統計時間差在上限內與超出上限的次數。回傳 0 只代表至少一組符合，1 表示沒有符合的組合，2 表示參數或裝置錯誤。請同時檢查比例與最大差值。
 
-這裡量的是主機完成兩次 `grab()` 的時間差，無法證明鏡頭同步曝光。實際動作仍要看同時段錄影。此工具獨立執行，尚未串接即時推論。
+這裡量的是主機完成兩次 `grab()` 的時間差，無法證明鏡頭同步曝光。實際動作仍要看同時段錄影。
+
+## 雙鏡頭推論試跑（提案）
+
+確認裝置編號後，準備分心推論環境、`ultralytics` 與兩份可信的本機權重。在靜止環境測試。以下取樣 60 次，時間及分數只供示範。
+
+```sh
+python -m src.live --front 0 --side 1 --samples 60 --tolerance-ms 20 --fatigue weights/fatigue.pt --distraction weights/distraction.pt --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/live.jsonl
+python -m src.ui.warnings results/live.jsonl --output results/live.html
+```
+
+第一行開啟兩支鏡頭，每次取像後依序推論並輸出預警。時間從第一次正面取像起算。同次取像超出容許差時拆成兩筆，無樣本的通道保留 `null`。取像間隔也包含推論耗時，若超過 `--max-gap-ms` 就會重新計時。請檢查間隔後再解讀預警。
+
+只儲存預警 JSONL，不保存影像。結束摘要的 `samples` 是取樣次數，`both_valid` 是符合時間差且兩路可讀的組數，`rows` 是預警列數。無有效配對時回傳 1，保留紀錄供排查。出錯或手動中斷會釋放鏡頭並移除未完成的輸出。第二行用完成的紀錄建立離線介面。尚未在實機量測速度或校準門檻。
 
 ## 雙視角錄影回放（整合提案）
 
@@ -58,7 +72,7 @@ python -m src.monitor --front results/front.mp4 --side results/side.mp4 --fatigu
 
 1. **先校時**。找兩路都拍到的同一事件。若拍手出現在正面第 1,200 毫秒、側面第 1,000 毫秒，加入 `--side-offset-ms 200`。側面較早開始則填負數。固定幀率影片若時間戳不可用，可各自指定 `--front-fps` 和 `--side-fps`。長錄影請在尾端再次檢查是否漂移。
 2. **核對配對**。程式按順序比較兩路最早尚未使用的影格，在上限內就配對，否則只輸出較早的一路。每幀最多使用一次。摘要的 `paired` 是時間配對筆數，`both_valid` 是配對且兩張都讀取成功的筆數。若後者為零，命令回傳 1，請檢查錄影和校時。
-3. **判讀資料**。每行以較早的校正時間作為 `timestamp_ms`，`skew_ms` 是側面減正面的毫秒差，未配對時為 `null`。`fatigue` 和 `distraction` 各自保留校正時間。缺少的一路用該行時間標記 `valid=false` 並清空結果。正面有效但無眼嘴框時 `detections=[]`，無法據此判定清醒。分心單路展示請繼續使用原本的回放命令。
+3. **判讀資料**。每行以較早的校正時間作為 `timestamp_ms`，`skew_ms` 是側面減正面的毫秒差，未配對時為 `null`。`fatigue` 和 `distraction` 各自保留校正時間。未配對列用 `unpaired_view` 標明本次取樣來自 `front` 或 `side`。另一側用該行時間標記 `valid=false` 並清空結果。正面有效但無眼嘴框時 `detections=[]`，無法據此判定清醒。分心單路展示請繼續使用原本的回放命令。
 
 本工具只處理錄影。若只有一台攝影機，需另用該角度的標註資料驗證兩個模型，再決定是否可共用。
 

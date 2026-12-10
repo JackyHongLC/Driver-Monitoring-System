@@ -26,7 +26,7 @@
 | 模組與路徑 | 目前進度 | 下一步或依賴 |
 | --- | --- | --- |
 | 雙視角回放 `src/monitor.py` | [整合提案](README.md#雙視角錄影回放整合提案)可免權重檢查兩路錄影時間，再配對推論 | 用同時段實拍片確認同步、遮擋和時間漂移 |
-| 雙鏡頭取像 [src/cameras.py](src/cameras.py) | 可檢查兩路可讀比例與主機取圖時間差，僅通過模擬測試 | 實機確認鏡頭編號、位置、同步與斷線處理 |
+| 雙鏡頭 [取像](src/cameras.py) 與 [推論](src/live.py) | [試跑提案](README.md#雙鏡頭推論試跑提案)串接兩個模型、預警與離線回放，已用模擬攝影機驗證 | 實機確認鏡頭位置、時間差、推論間隔與斷線處理 |
 | 疲勞偵測 `src/fatigue/` | 本分支新增單幀轉接提案，原疲勞分支未變動 | 與疲勞模組確認 YOLOv8 睜眼、閉眼、哈欠的類別對照與輸出格式 |
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可[離線展示](docs/distraction.md#課程展示)單幀範例或錄影回放結果 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可讀雙路 JSONL，分開計算閉眼與分心持續時間 | 用同步實拍資料校準並確認解除規則 |
@@ -185,3 +185,10 @@
 - Windows CPU 免訓練測試 84 項通過，含 7 項模擬鏡頭與 4 項介面測試。可用 `python -m unittest discover -s tests -p "test_cameras.py"` 和 `python -S -m unittest discover -s tests -p "test_warning_ui.py"` 分別重跑。
 - 用兩段各 3 幀的合成影片與隨機權重 YOLOv8n、MobileNetV3 跑完推論、計時與 HTML 產生，保留 2 筆雙路和 2 筆單路紀錄。離線 Chrome 在 1366×800 和 390×844 視窗檢查播放、暫停、跳至警示、缺樣本和無法判讀。未驗證實拍準確度。
 - 實機待依 [雙鏡頭檢查](README.md#接上雙鏡頭後先檢查取像)核對裝置與取圖時間。疲勞分支 `ddbda15` 的獨立範例會開啟裝置 0，請避免同時占用。尚未開啟實體鏡頭、串接即時推論或測試 Jetson。
+
+### 2026-12-10｜雙鏡頭推論試跑｜feature/distraction｜整合提案
+
+- `python -m src.live --help` 查看參數。與錄影回放共用模型載入和分流，與 `src.cameras` 共用鏡頭開啟及釋放。請勿同時執行疲勞分支 `ddbda15` 的裝置 0 範例。輸出預警檔可直接交給 `src.ui.warnings`。
+- 未配對的觀測列新增 `unpaired_view`。單路讀取失敗時只中斷該路計時。舊檔仍可讀，僅在舊格式兩邊皆無效而無法辨別來源時，兩路同時標記未知。模型單幀輸出和介面使用的預警格式不變。
+- Windows CPU 免訓練測試 97 項通過。用 `python -m unittest discover -s tests -p "test_live*.py"` 重跑 10 項取像推論測試。另以兩段 MJPG 模擬鏡頭、隨機權重 YOLOv8n 和 MobileNetV3 驗證。3 次取樣的模擬時間差為 3、20、2 毫秒，容許 10 毫秒，得到 2 組有效配對、4 筆預警並產生 HTML。
+- 未開實體攝影機，未測準確率與 Jetson。下一步用同步實拍和正式權重核對誤報，量測串行推論是否使取樣間隔超過允許中斷時間。

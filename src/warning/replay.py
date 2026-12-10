@@ -51,9 +51,13 @@ def closed_eyes(face, threshold):
     return None
 
 
-def preview(rows, *, eye_ms, distraction_ms, max_gap_ms, min_score):
+def validate_thresholds(*, eye_ms, distraction_ms, max_gap_ms, min_score):
     if not all(type(v) is int and v > 0 for v in (eye_ms, distraction_ms, max_gap_ms)) or not score(min_score):
         raise ValueError("時間須為正整數毫秒，分數須在 0 到 1 之間")
+
+
+def preview(rows, *, eye_ms, distraction_ms, max_gap_ms, min_score):
+    validate_thresholds(eye_ms=eye_ms, distraction_ms=distraction_ms, max_gap_ms=max_gap_ms, min_score=min_score)
     eye = Timer(eye_ms, max_gap_ms)
     action = Timer(distraction_ms, max_gap_ms)
     profile = None
@@ -67,10 +71,17 @@ def preview(rows, *, eye_ms, distraction_ms, max_gap_ms, min_score):
                     or time <= previous or time != min(ft, st)):
                 raise ValueError("雙路時間無效")
             previous = time
+            view = row.get("unpaired_view")
             if skew is None:
                 if ft != st or (face["valid"] and side["valid"]):
                     raise ValueError("未配對資料不符")
-            elif type(skew) is not int or skew != st - ft:
+                if "unpaired_view" not in row:
+                    # Older files lack provenance when both observations are invalid.
+                    view = "front" if face["valid"] else "side" if side["valid"] else None
+                elif (view not in ("front", "side") or (view == "front" and side["valid"])
+                      or (view == "side" and face["valid"])):
+                    raise ValueError("未配對來源與觀測不符")
+            elif "unpaired_view" in row or type(skew) is not int or skew != st - ft:
                 raise ValueError("兩路時間差不符")
 
             closed = closed_eyes(face, min_score)
@@ -83,8 +94,8 @@ def preview(rows, *, eye_ms, distraction_ms, max_gap_ms, min_score):
                 if side["confidence"] >= min_score:
                     distracted = side["class_id"] != data["codes"][0]
             # Unequal frame rates produce placeholders. They are not failed reads.
-            eyes = None if skew is None and side["valid"] else eye.update(ft, closed)
-            body = None if skew is None and face["valid"] else action.update(st, distracted)
+            eyes = None if view == "side" else eye.update(ft, closed)
+            body = None if view == "front" else action.update(st, distracted)
             yield dict(timestamp_ms=time, closed_eye=eyes, distraction=body)
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"第 {number} 行雙路觀測無效，{error}") from error
@@ -92,14 +103,18 @@ def preview(rows, *, eye_ms, distraction_ms, max_gap_ms, min_score):
         raise ValueError("沒有雙路觀測")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path)
-    parser.add_argument("--output", type=Path, required=True)
+def add_thresholds(parser):
     parser.add_argument("--eye-ms", type=int, required=True)
     parser.add_argument("--distraction-ms", type=int, required=True)
     parser.add_argument("--max-gap-ms", type=int, required=True)
     parser.add_argument("--min-score", type=float, required=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    add_thresholds(parser)
     args = parser.parse_args()
     try:
         rows = preview(observations(args.source), eye_ms=args.eye_ms, distraction_ms=args.distraction_ms,

@@ -1,6 +1,6 @@
 """Check two cameras using host grab completion times, not sensor exposure times."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 import time
 
@@ -30,18 +30,11 @@ def read_pair(front, side):
     return ((front_ms, _retrieve(front, front_ok)), (side_ms, _retrieve(side, side_ok)))
 
 
-def check_sync(front, side, *, samples, tolerance_ms):
-    """Count paired attempts without saving frames or running inference."""
+@contextmanager
+def open_pair(front, side):
+    """Open distinct camera indices and release both captures on every exit."""
     if any(type(i) is not int or i < 0 for i in (front, side)) or front == side:
         raise ValueError("請指定兩個不同的非負整數攝影機編號")
-    if type(samples) is not int or samples < 1:
-        raise ValueError("取樣次數必須是正整數")
-    if type(tolerance_ms) is not int or tolerance_ms < 0:
-        raise ValueError("時間差上限必須是非負整數毫秒")
-
-    summary = dict(front=front, side=side, samples=samples, tolerance_ms=tolerance_ms,
-                   clock="host_monotonic_grab_end_ms", front_readable=0, side_readable=0,
-                   both_readable=0, within_tolerance=0, over_tolerance=0, max_abs_skew_ms=None)
     with ExitStack() as stack:
         def camera(index):
             cap = cv2.VideoCapture(index)
@@ -50,7 +43,23 @@ def check_sync(front, side, *, samples, tolerance_ms):
                 raise ValueError(f"無法開啟攝影機 {index}")
             return cap
 
-        a, b = camera(front), camera(side)
+        yield camera(front), camera(side)
+
+
+def check_sampling(samples, tolerance_ms):
+    if type(samples) is not int or samples < 1:
+        raise ValueError("取樣次數必須是正整數")
+    if type(tolerance_ms) is not int or tolerance_ms < 0:
+        raise ValueError("時間差上限必須是非負整數毫秒")
+
+
+def check_sync(front, side, *, samples, tolerance_ms):
+    """Count paired attempts without saving frames or running inference."""
+    check_sampling(samples, tolerance_ms)
+    summary = dict(front=front, side=side, samples=samples, tolerance_ms=tolerance_ms,
+                   clock="host_monotonic_grab_end_ms", front_readable=0, side_readable=0,
+                   both_readable=0, within_tolerance=0, over_tolerance=0, max_abs_skew_ms=None)
+    with open_pair(front, side) as (a, b):
         for _ in range(samples):
             (ft, face), (st, body) = read_pair(a, b)
             summary["front_readable"] += face is not None

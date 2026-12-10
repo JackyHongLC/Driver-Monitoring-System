@@ -56,6 +56,7 @@ class MonitorReplayTest(unittest.TestCase):
         rows = self.run_views(front, side)
         self.assertEqual([r["timestamp_ms"] for r in rows], [0, 90, 210, 221, 300, 400])
         self.assertEqual([r["skew_ms"] for r in rows], [10, -10, None, None, 0, None])
+        self.assertEqual([r.get("unpaired_view") for r in rows], [None, None, "front", "side", None, "side"])
         self.assertEqual([r["fatigue"]["pixel"] for r in rows], [10, 11, 12, None, 13, None])
         self.assertEqual([r["distraction"]["pixel"] for r in rows], [50, 51, None, 52, 53, 54])
         self.assertEqual([r["fatigue"]["timestamp_ms"] for r in rows], [0, 100, 210, 221, 300, 400])

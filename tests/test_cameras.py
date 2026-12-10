@@ -8,7 +8,7 @@ from unittest.mock import Mock, call, patch
 import cv2
 import numpy as np
 
-from src.cameras import check_sync, main, read_pair
+from src.cameras import check_sync, main, open_pair, read_pair
 
 
 def camera():
@@ -96,6 +96,24 @@ class CameraTest(unittest.TestCase):
             check_sync(0, 1, samples=1, tolerance_ms=0)
         self.front.release.assert_called_once_with()
         self.side.release.assert_called_once_with()
+
+    def test_interrupt_releases_both_devices(self):
+        with self.assertRaises(KeyboardInterrupt):
+            with open_pair(2, 3) as (front, side):
+                self.assertIs(front, self.front)
+                self.assertIs(side, self.side)
+                self.assertEqual(self.open.call_args_list, [call(2), call(3)])
+                raise KeyboardInterrupt
+        self.front.release.assert_called_once_with()
+        self.side.release.assert_called_once_with()
+
+    def test_second_constructor_error_releases_first_device(self):
+        self.open.side_effect = [self.front, cv2.error("fixture")]
+        with self.assertRaises(cv2.error):
+            with open_pair(0, 1):
+                self.fail("Both cameras must open before yielding")
+        self.front.release.assert_called_once_with()
+        self.front.grab.assert_not_called()
 
     def test_decode_error_releases_both_devices(self):
         self.front.retrieve.side_effect = cv2.error("fixture")

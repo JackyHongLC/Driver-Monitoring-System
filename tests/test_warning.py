@@ -72,6 +72,18 @@ class WarningTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             run([sample(0), row])
 
+    def test_unpaired_provenance_and_legacy_fallback(self):
+        failed = sample(100, eyes=None, action=2, skew=None)
+        old = run([failed])[0]
+        self.assertEqual([old[k]["state"] for k in ("closed_eye", "distraction")], ["unknown"] * 2)
+        side = run([dict(failed, unpaired_view="side")])[0]
+        self.assertIsNone(side["closed_eye"])
+        self.assertEqual(side["distraction"]["state"], "unknown")
+        for row in (dict(failed, unpaired_view="other"), dict(sample(100), unpaired_view="front"),
+                    dict(sample(100, eyes=None, skew=None), unpaired_view="front")):
+            with self.assertRaises(ValueError):
+                run([row])
+
     def test_invalid_input(self):
         for rows in ([], [sample(0), sample(0)], [sample(0, skew=None)],
                      [sample(0, ("other",))], [sample(0) | {"skew_ms": 9}]):

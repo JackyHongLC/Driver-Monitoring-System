@@ -10,6 +10,30 @@ import cv2
 from .video import frames
 
 
+def load_predictors(fatigue, distraction):
+    """Load local weights once for either live acquisition or playback."""
+    if not fatigue.is_file() or not distraction.is_file() or fatigue.samefile(distraction):
+        raise ValueError("請指定兩份不同且可信的本機權重")
+    from ultralytics import YOLO
+    from .distraction.model import load_model, predict_frame
+    from .fatigue.adapter import predict_frame as predict_face
+
+    return (partial(predict_face, YOLO(str(fatigue.resolve()))),
+            partial(predict_frame, load_model(distraction)))
+
+
+def observe(front, side, fatigue, distraction):
+    """A missing tuple is a placeholder. A tuple with no image is a failed read."""
+    time = min(item[0] for item in (front, side) if item is not None)
+    ft, face = front if front else (time, None)
+    st, body = side if side else (time, None)
+    row = dict(timestamp_ms=time, skew_ms=st - ft if front and side else None,
+               fatigue=fatigue(face, ft), distraction=distraction(body, st))
+    if front is None or side is None:
+        row["unpaired_view"] = "front" if side is None else "side"
+    return row
+
+
 def pairs(front, side, tolerance_ms):
     """Pair the earliest available timestamps once, preserving unmatched observations."""
     a, b = next(front, None), next(side, None)
@@ -80,8 +104,7 @@ def replay(front, side, output=None, distraction=None, fatigue=None, *, toleranc
                         summary["max_abs_skew_ms"] = max(summary["max_abs_skew_ms"] or 0, abs(skew))
                     if stream is None:
                         continue
-                    row = {"timestamp_ms": time, "skew_ms": skew,
-                           "fatigue": fatigue(face, ft), "distraction": distraction(body, st)}
+                    row = observe(a, b, fatigue, distraction)
                     print(json.dumps(row, ensure_ascii=False, allow_nan=False), file=stream)
                 if summary["paired"] + summary["front_only"] + summary["side_only"] == 0:
                     raise ValueError("兩路皆無影格")
@@ -113,13 +136,8 @@ def main():
             if not args.output or not all(p and p.is_file() for p in (
                     args.front, args.side, args.fatigue, args.distraction)):
                 parser.error("請提供兩路本機錄影、兩份可信的本機權重與輸出路徑")
-            from ultralytics import YOLO
-            from .distraction.model import load_model, predict_frame
-            from .fatigue.adapter import predict_frame as predict_face
-
-            summary = replay(args.front, args.side, args.output,
-                             partial(predict_frame, load_model(args.distraction)),
-                             partial(predict_face, YOLO(str(args.fatigue.resolve()))), **options)
+            fatigue, distraction = load_predictors(args.fatigue, args.distraction)
+            summary = replay(args.front, args.side, args.output, distraction, fatigue, **options)
     except (ImportError, OSError, ValueError, RuntimeError, cv2.error) as error:
         parser.error(str(error))
     print(json.dumps(summary, indent=2))
