@@ -1,5 +1,6 @@
 """Evaluate the released SAM-DD classifier once on all held-out Val side views."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 from io import BytesIO
 import json
@@ -50,7 +51,9 @@ def holdout(archive, scratch):
     return DriverImages(samples, scratch)
 
 
-def evaluate(data, tester, device):
+@contextmanager
+def verified_tester(tester, device):
+    """Open only the released classifier and its original train and selection splits."""
     raw = WEIGHTS.read_bytes()
     if hashlib.sha256(raw).hexdigest() != WEIGHTS_SHA:
         raise ValueError("已發布的側拍權重 SHA-256 不符")
@@ -58,6 +61,11 @@ def evaluate(data, tester, device):
     with open_data(tester, seed=58, profile="sam_dd") as (train, validation):
         if check_split(train, validation, "sam_dd")["sha256"] != TESTER_SHA:
             raise ValueError("Tester 分割不符，請使用訓練時的完整轉換檔")
+        yield model, train, validation
+
+
+def evaluate(data, tester, device):
+    with verified_tester(tester, device) as (model, train, validation):
         # Exclude both training and checkpoint-selection images from the final evaluation.
         reference = DriverImages(train.samples + validation.samples, train.archive)
         with ZipFile(data) as archive, TemporaryFile() as tmp, ZipFile(tmp, "w") as scratch:

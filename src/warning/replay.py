@@ -70,6 +70,13 @@ def validate_thresholds(*, eye_ms, distraction_ms, max_gap_ms, min_score):
         raise ValueError("時間須為正整數毫秒，分數須在 0 到 1 之間")
 
 
+def distraction_signal(class_id, confidence, normal_id, min_score):
+    """Classify a valid side observation before applying the duration timer."""
+    if confidence < min_score:
+        return None
+    return class_id != normal_id
+
+
 def signals(rows, min_score):
     """Validate the monitor envelope once and preserve each view's capture time."""
     profile = None
@@ -104,8 +111,7 @@ def signals(rows, min_score):
                 if profile is not None and profile != data["profile"]:
                     raise ValueError("不可混用分心類別表")
                 profile = data["profile"]
-                if side["confidence"] >= min_score:
-                    distracted = side["class_id"] != data["codes"][0]
+                distracted = distraction_signal(side["class_id"], side["confidence"], data["codes"][0], min_score)
             front = body = None
             if view != "side":
                 if ft <= last_front:

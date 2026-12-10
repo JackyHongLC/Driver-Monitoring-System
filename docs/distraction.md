@@ -63,6 +63,27 @@ python -m training.evaluate_sam_dd --data 'datasets/SAM-DD/SAM-DD(RGB).zip' --te
 
 程式會驗證已發布權重和 Tester 分割雜湊。Val 影像沿用訓練時的 JPEG 縮圖流程，暫存檔結束後關閉刪除。全部 36,839 張 Tester 與 Val 間未發現重複的駕駛代碼或內容完全相同的轉換檔。此檢查無法排除不同代碼對應同一人或近似影像。換機時比對報告的 `tester_val_sha256`，本次為 `e40939b79b0b8b802cd568710c993b7be60b563c16babc51103d5431c51e7dae`。報告的 `metrics.confusion` 以列表示真值、欄表示預測，依 sam0 到 sam9 排列。
 
+### Tester 分心計時前的單幀分析
+
+要看分心分類如何影響預警，先用[全量 Tester 轉換檔](#sam-dd-側拍全量訓練)和已發布權重執行下列命令。程式核對權重與分割雜湊，只在 6 位 Tester 的選模驗證組做一次推論，不讀取 Val。使用 CPU 可改成 `--device cpu`。報告需用新檔名。
+
+```powershell
+python -m training.analyze_tester --tester datasets/SAM-DD/sam-tester-side-full.zip --min-score 0.7 --device cuda --report results/tester-signals.json
+```
+
+程式與[預警計時器](../src/warning/replay.py)共用單幀判斷。低於門檻為未知，達到門檻後，正常駕駛會清除分心計時，其他九類都算分心。辨識成另一種分心動作時，計時仍可延續。下表沿用試跑示例門檻 0.7，未調整系統門檻。
+
+| 真實動作 | 總張數 | 判為分心 | 判為正常 | 未知 | 其中動作辨識正確 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 正常駕駛 | 4,888 | 47 | 4,742 | 99 | 4,742 |
+| 右手傳訊息 | 478 | 183 | 250 | 45 | 179 |
+| 調整眼鏡 | 181 | 103 | 18 | 60 | 30 |
+| 低頭 | 288 | 163 | 96 | 29 | 162 |
+
+在 RTX 4060 上，加入門檻後，正常駕駛被判為低頭的影格由 51 張降到 28 張。這 28 張中有 25 張來自兩位駕駛。同時，3,391 張真實分心影格中，能送入計時器的分心訊號由 2,781 張降到 2,517 張。右手傳訊息有 52.30% 被判為正常，調整眼鏡有 53 張被判成喝水。只提高信心門檻可能漏掉更多分心動作。
+
+報告的 `baseline` 保留全部最高分預測，`filtered` 套用指定門檻。兩者均提供各類計數與匿名的正常駕駛分組統計。動作正確數已包含在分心或正常欄。影格缺少可靠的連續錄影時間，這些數字無法換算成實際響鈴次數。下一步用同步實拍確認低頭誤判持續多久，以及右手傳訊息時手部是否在畫面內。
+
 ### SAM-DD 側拍研究樣本
 
 本次實驗使用 [NTU AutoMan 的 SAM-DD](https://yanghh.io/SAM-DD/) RGB 版本，遵循作者的非商業研究與禁止轉發條款。來源為 Yang 等人，*Quantitative Identification of Driver Distraction: A Weakly Supervised Contrastive Learning Approach*，IEEE T-ITS，2024。類別順序參考 [DriveCLIP 的 SAM-DD 實作](https://github.com/zahid-isu/DriveCLIP/blob/main/notebooks/zero_shot_samdd.ipynb)。
@@ -390,6 +411,6 @@ observation = predict_frame(model, frame_bgr, timestamp_ms)
 
 ## 下一步驗收
 
-1. 用 Tester 驗證組確認正常駕駛被判成低頭的情境，特別檢查鏡頭位置、遮擋與動作切換。
+1. 依[單幀分析](#tester-分心計時前的單幀分析)優先檢查低頭誤判和右手傳訊息漏判，特別留意鏡頭位置、遮擋與動作切換。
 2. 用同一時段的正面和側面實拍影片做[雙視角回放](../README.md#雙視角錄影回放整合提案)。確認正面能看清眼嘴、側面能看到手部動作，分別測試遮擋、缺幀和兩路時間漂移。
 3. 與預警和 UI 模組確認時間戳、缺失值、顯示名稱及警示解除條件。最後在板端核對相同畫面的類別、分數差異與 FPS。
