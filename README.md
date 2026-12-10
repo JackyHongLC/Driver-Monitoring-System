@@ -20,7 +20,15 @@
 
 ## 雙視角錄影回放（整合提案）
 
-準備同一位駕駛、同一時段的兩段授權錄影，以及各自可信的本機權重。執行環境需含分心模組套件與 `ultralytics`。單獨執行分心模組無須安裝 YOLO。以下假設兩路起點相同，時間差上限 20 毫秒僅供示範。
+準備同一位駕駛、同一時段的兩段授權錄影。先用 Python 和 OpenCV 檢查時間，無須權重，也不會寫出影像或推論檔。以下假設兩路起點相同，時間差上限 20 毫秒僅供示範。
+
+```sh
+python -m src.monitor --front results/front.mp4 --side results/side.mp4 --tolerance-ms 20 --check-sync
+```
+
+`front_max_gap_ms` 和 `side_max_gap_ms` 分別顯示各路相鄰可讀影格的最大間隔，少於兩幀時為 `null`。`max_abs_skew_ms` 只統計成功配對且兩邊皆可讀的最大絕對時間差。請一起看單路筆數，配對很少時差值仍可能很小。程式只核對錄影時間戳，實際動作是否同步仍需人工確認。
+
+確認校時後，用相同的時間參數加上兩份可信的本機權重執行推論。環境需含分心模組套件與 `ultralytics`。單獨執行分心模組無須安裝 YOLO。
 
 ```sh
 python -m src.monitor --front results/front.mp4 --side results/side.mp4 --fatigue weights/fatigue.pt --distraction weights/distraction.pt --tolerance-ms 20 --output results/monitor.jsonl

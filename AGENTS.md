@@ -25,7 +25,7 @@
 
 | 模組與路徑 | 目前進度 | 下一步或依賴 |
 | --- | --- | --- |
-| 雙視角回放 `src/monitor.py` | [整合提案](README.md#雙視角錄影回放整合提案)可配對正面與側面錄影 | 用同時段實拍片確認同步、遮擋和時間漂移 |
+| 雙視角回放 `src/monitor.py` | [整合提案](README.md#雙視角錄影回放整合提案)可免權重檢查兩路錄影時間，再配對推論 | 用同時段實拍片確認同步、遮擋和時間漂移 |
 | 疲勞偵測 `src/fatigue/` | 本分支新增單幀轉接提案，原疲勞分支未變動 | 與疲勞模組確認 YOLOv8 睜眼、閉眼、哈欠的類別對照與輸出格式 |
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可[離線展示](docs/distraction.md#課程展示)單幀範例或錄影回放結果 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
 | 預警 `src/warning/` | 已建目錄 | 與兩個辨識模組確認時間、缺失值與事件定義 |
@@ -164,3 +164,9 @@
 - `src.monitor` 分別讀取正面和側面錄影，校時後按毫秒配對。眼嘴轉接沿用疲勞分支 `ddbda15` 的類別名稱與 0.35 門檻，輸出原圖 xyxy 座標。分心單幀介面維持原樣。缺幀與未檢出分開記錄，預警端不可直接解讀為清醒。
 - Windows CPU 跑過 63 項免訓練測試，暫緩訓練而略過 1 項。新增測試可用 `python -m unittest discover -s tests -p "test_monitor.py"` 和 `python -m unittest discover -s tests -p "test_fatigue_adapter.py"` 重跑。
 - 以隨機權重 YOLOv8n、MobileNetV3 及兩段各 3 幀的合成影片試跑。側面起點延後 100 毫秒、容許差 10 毫秒，得到 2 筆雙路有效、正面與側面各 1 筆單路結果。尚無同步實拍驗證，未測辨識準確度、即時雙鏡頭和 Jetson 效能。下一步請用同段實拍片與兩份正式權重核對同步和各自辨識結果，再決定預警規則。
+
+### 2026-12-10｜免權重校時檢查｜feature/distraction｜可供交接
+
+- `python -m src.monitor --front results/front.mp4 --side results/side.mp4 --tolerance-ms 20 --check-sync` 只需 OpenCV 和兩段錄影。推論沿用同一配對流程，新增摘要欄位，逐幀輸出不變。
+- Windows CPU 免訓練測試 66 項通過。可用 `python -m unittest discover -s tests -p "test_monitor.py"` 重測雙路。模擬正面缺一幀時量到最大間隔 200 毫秒，側面 110 毫秒，雙路可讀配對最大差 5 毫秒。合成 MJPG 兩種模式摘要一致。
+- 尚無兩路同步實拍片。請在片頭和片尾比對同一動作，確認時間偏移及漂移，時間戳相近無法證明動作同步。
