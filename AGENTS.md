@@ -30,6 +30,7 @@
 | 疲勞偵測 `src/fatigue/` | 本分支新增單幀轉接提案，原疲勞分支未變動 | 與疲勞模組確認 YOLOv8 睜眼、閉眼、哈欠的類別對照與輸出格式 |
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可[離線展示](docs/distraction.md#課程展示)單幀範例或錄影回放結果 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可讀雙路 JSONL，分開計算閉眼與分心持續時間 | 用同步實拍資料校準並確認解除規則 |
+| 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | [離線計次提案](README.md#從正面觀測試算哈欠次數提案)可對同一份雙路觀測檔試算頻率 | 與疲勞模組核對遮擋及分隔條件，再決定是否串接介面 |
 | 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)支援選用提示音，試跑和回放共用[警示起點](src/warning/onsets.py) | 待測實際桌面、顯示延遲與終端機響鈴 |
 | 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已固定 [SAM-DD 選樣順序](docs/distraction.md#sam-dd-側拍研究樣本)，可[換機重測最佳權重](docs/distraction.md#換機後重測最佳權重)及[量測板端效能](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 待正式資料驗證、實機建置與量測 |
 
@@ -210,3 +211,9 @@
 - 沿用 `32078a0` 的預警 JSONL。試跑可選 `--bell`，網頁可自行開啟提示音，兩者預設關閉。同列兩路觸發只提示一次，兩路分開計數。缺少樣本不會重複提示，無法判讀後再觸發視為新起點。疲勞分支 `ddbda15` 的獨立視窗未變更。
 - Windows CPU 免訓練測試 112 項通過。可執行 `python -m unittest discover -s tests -p "test_warning*.py"` 與 `python -m unittest discover -s tests -p "test_live_cli.py"`。用 `python -m src.ui.warnings --output results/warning-sound.html` 產生展示。離線靜音 Chrome 在桌機及手機尺寸驗證回放，開啟後播放範例觀測到兩次音訊觸發，拖曳與跳轉未觸發，無音訊 API 仍可播放。
 - 終端響鈴以記憶體模擬，未測實際喇叭、Jetson 或實拍誤報。下一步請在目標環境確認能否聽見，並用同步實拍核對中斷後重新提示是否合適。
+
+### 2026-12-10｜正面哈欠候選事件計次｜feature/distraction｜整合提案
+
+- `python -m src.warning.yawns --help` 查看參數。與閉眼、分心預警共用雙路時間和偵測框檢查。從 `monitor.jsonl` 讀取正面樣本，輸出獨立檔案。保留 `f84f46c` 的預警、跳轉和提示音格式。
+- Windows CPU 免訓練測試 121 項通過。用 `python -S -m unittest discover -s tests -p "test_yawns*.py"` 可重跑新增 9 項。另以 36 筆合成觀測測得第 500、2100 毫秒各一次，第 3000 毫秒第一筆移出視窗。閉眼與分心計時仍獨立運作。
+- 疲勞分支 `ddbda15` 只有兩種眼睛類別及 `yawning`。遮嘴可能使哈欠框消失，眼睛可見也無法證明哈欠已結束。待同步實拍對照說話、遮擋與連續哈欠後再議分隔及頻率門檻。未測 Jetson 或接上即時提示。

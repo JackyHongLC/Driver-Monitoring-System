@@ -13,6 +13,7 @@
 | 正面眼嘴偵測 | [單幀轉接提案](src/fatigue/adapter.py) · [疲勞分支原範例](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/src/webcam_test.py) | YOLOv8 眼嘴框、類別與分數，格式待確認 |
 | 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [訓練](training/train_distraction.py) · [換機重測](training/evaluate_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
 | 閉眼與分心預警 | [離線計時提案](src/warning/replay.py) | 各路的時間、狀態與持續毫秒數，交給回放介面 |
+| 哈欠次數 | [候選事件計次](src/warning/yawns.py) | 從正面偵測結果試算一段時間內的次數，獨立輸出供比對 |
 | 預警介面 | [即時面板](src/ui/panel.py) · [視窗控制](src/ui/display.py) · [回放資料](src/ui/warnings.py) · [網頁](src/ui/warnings.html) | 試跑與網頁回放可分別開啟提示音，共用[警示起點判斷](src/warning/onsets.py) |
 | 分心模型部署 | [匯出](src/distraction/__main__.py) · [多張比對](src/distraction/compare.py) · [換機核對](src/distraction/deployment.py) | ONNX、同名 JSON 清單與本機比對報告。Jetson Orin Nano 的 TensorRT FP16 推論待實測 |
 | [Jetson 部署步驟](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | [環境檢查](src/distraction/jetson.py) · [建置引擎](src/distraction/build_engine.py) · [比對分數](src/distraction/compare_engine.py) · [量測效能](src/distraction/benchmark_engine.py) | 核對分類與分數，再量測引擎延遲和 FPS。實機待測 |
@@ -107,7 +108,7 @@ python -m src.ui.warnings results/warnings.jsonl --output results/review.html
 
 開啟 `results/review.html` 核對兩路觸發與解除。頁面中的「本機回放」表示讀取指定的預警檔，資料來源與模型版本仍需另行確認。
 
-每列的 `closed_eye` 和 `distraction` 分別使用正面和側面的時間戳。各路只累積連續觀測，間隔超過 `--max-gap-ms` 就重新計時。正面只看達標的眼睛框，側面將同一類別表中所有非正常駕駛動作合併計時。此版不判斷哈欠頻率或整體疲勞。
+每列的 `closed_eye` 和 `distraction` 分別使用正面和側面的時間戳。各路只累積連續觀測，間隔超過 `--max-gap-ms` 就重新計時。正面只看達標的眼睛框，側面將同一類別表中所有非正常駕駛動作合併計時。下方的哈欠計次可獨立執行。
 
 | 輸出 | 介面如何解讀 |
 | --- | --- |
@@ -117,6 +118,18 @@ python -m src.ui.warnings results/warnings.jsonl --output results/review.html
 | 通道為 `null` | 這筆只有另一路的觀測。不要複製上一幀或據此解除警示，下一筆以該路實際間隔判斷 |
 
 沒有錄影也可用 `python -m unittest discover -s tests -p "test_warning.py"` 重播合成案例。
+
+## 從正面觀測試算哈欠次數（提案）
+
+使用雙路錄影回放產生的 `monitor.jsonl`。只有這份觀測檔保留眼嘴框，預警檔 `warnings.jsonl` 和 `live.jsonl` 沒有這些欄位。以下數值只示範操作，尚未用實拍校準。
+
+```sh
+python -m src.warning.yawns results/monitor.jsonl --min-yawn-ms 500 --separation-ms 400 --max-gap-ms 150 --window-ms 2500 --min-count 2 --min-score 0.7 --output results/yawns.jsonl
+```
+
+1. 只依正面取樣時間計算，略過只有側面的列。達標的 `yawning` 框連續出現 500 毫秒才記一筆 `new_event=true`。同幀多框或連續出現都只算一次。
+2. 模型沒有「嘴巴閉合」類別。此提案以連續 400 毫秒有達標眼睛框、且完全沒有哈欠框作為兩次事件的分隔。空畫面、未檢出或哈欠框全低於門檻時標為 `unknown`。遇到這些狀況或取樣間隔超過 150 毫秒就重新計時，仍須符合分隔條件才會計入下一次哈欠。
+3. 每筆 `count` 統計最近 2,500 毫秒達標的候選事件，剛好滿 2,500 毫秒的舊事件移出。`frequent=true` 代表視窗內至少兩次，即使當下無法判讀也可能成立。目前只供比對，未接警示音或判定整體疲勞。
 
 ## 單獨展示分心分類
 

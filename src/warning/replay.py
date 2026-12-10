@@ -33,22 +33,36 @@ class Timer:
         return dict(timestamp_ms=time, state=state, elapsed_ms=elapsed)
 
 
-def closed_eyes(face, threshold):
+def face_signals(face, threshold):
+    """Return independent eye and yawn evidence. None means indeterminate."""
     boxes = face["detections"]
     if face["valid"] is False and boxes is None:
-        return None
+        return None, None
     if face["valid"] is not True or not isinstance(boxes, list):
         raise ValueError("正面有效旗標與偵測框不符")
     eyes = set()
+    yawn_scores = []
     for box in boxes:
         label, confidence = box["label"], box["confidence"]
         if label not in ("open_eye", "closed_eye", "yawning") or not score(confidence):
             raise ValueError("眼嘴類別或分數無效")
-        if confidence >= threshold and label != "yawning":
+        if label == "yawning":
+            yawn_scores.append(confidence)
+        elif confidence >= threshold:
             eyes.add(label)
-    if len(eyes) == 1:
-        return "closed_eye" in eyes
-    return None
+    closed = "closed_eye" in eyes if len(eyes) == 1 else None
+    # The detector has no negative mouth class. A visible eye without any
+    # yawn box can separate two candidates, but an empty frame never can.
+    yawning = None
+    if yawn_scores and max(yawn_scores) >= threshold:
+        yawning = True
+    elif eyes and not yawn_scores:
+        yawning = False
+    return closed, yawning
+
+
+def closed_eyes(face, threshold):
+    return face_signals(face, threshold)[0]
 
 
 def validate_thresholds(*, eye_ms, distraction_ms, max_gap_ms, min_score):
@@ -56,12 +70,11 @@ def validate_thresholds(*, eye_ms, distraction_ms, max_gap_ms, min_score):
         raise ValueError("時間須為正整數毫秒，分數須在 0 到 1 之間")
 
 
-def preview(rows, *, eye_ms, distraction_ms, max_gap_ms, min_score):
-    validate_thresholds(eye_ms=eye_ms, distraction_ms=distraction_ms, max_gap_ms=max_gap_ms, min_score=min_score)
-    eye = Timer(eye_ms, max_gap_ms)
-    action = Timer(distraction_ms, max_gap_ms)
+def signals(rows, min_score):
+    """Validate the monitor envelope once and preserve each view's capture time."""
     profile = None
     previous = -1
+    last_front = last_side = -1
     for number, row in enumerate(rows, 1):
         try:
             time, skew = row["timestamp_ms"], row["skew_ms"]
@@ -84,7 +97,7 @@ def preview(rows, *, eye_ms, distraction_ms, max_gap_ms, min_score):
             elif "unpaired_view" in row or type(skew) is not int or skew != st - ft:
                 raise ValueError("兩路時間差不符")
 
-            closed = closed_eyes(face, min_score)
+            closed, yawning = face_signals(face, min_score)
             data = prepare([side], example=False)
             distracted = None
             if side["valid"]:
@@ -93,14 +106,44 @@ def preview(rows, *, eye_ms, distraction_ms, max_gap_ms, min_score):
                 profile = data["profile"]
                 if side["confidence"] >= min_score:
                     distracted = side["class_id"] != data["codes"][0]
-            # Unequal frame rates produce placeholders. They are not failed reads.
-            eyes = None if view == "side" else eye.update(ft, closed)
-            body = None if view == "front" else action.update(st, distracted)
-            yield dict(timestamp_ms=time, closed_eye=eyes, distraction=body)
+            front = body = None
+            if view != "side":
+                if ft <= last_front:
+                    raise ValueError("正面時間未遞增")
+                last_front = ft
+                front = (ft, closed, yawning)
+            if view != "front":
+                if st <= last_side:
+                    raise ValueError("側面時間未遞增")
+                last_side = st
+                body = (st, distracted)
+            yield time, front, body
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"第 {number} 行雙路觀測無效，{error}") from error
     if previous < 0:
         raise ValueError("沒有雙路觀測")
+
+
+def preview(rows, *, eye_ms, distraction_ms, max_gap_ms, min_score):
+    validate_thresholds(eye_ms=eye_ms, distraction_ms=distraction_ms, max_gap_ms=max_gap_ms, min_score=min_score)
+    eye = Timer(eye_ms, max_gap_ms)
+    action = Timer(distraction_ms, max_gap_ms)
+    for time, front, side in signals(rows, min_score):
+        eyes = None if front is None else eye.update(front[0], front[1])
+        body = None if side is None else action.update(*side)
+        yield dict(timestamp_ms=time, closed_eye=eyes, distraction=body)
+
+
+def write_rows(rows, output):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    stream = output.open("x", encoding="utf-8")
+    try:
+        with stream:
+            for row in rows:
+                print(json.dumps(row, allow_nan=False), file=stream)
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
 
 
 def add_thresholds(parser):
@@ -119,15 +162,7 @@ def main():
     try:
         rows = preview(observations(args.source), eye_ms=args.eye_ms, distraction_ms=args.distraction_ms,
                        max_gap_ms=args.max_gap_ms, min_score=args.min_score)
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        stream = args.output.open("x", encoding="utf-8")
-        try:
-            with stream:
-                for row in rows:
-                    print(json.dumps(row), file=stream)
-        except BaseException:
-            args.output.unlink(missing_ok=True)
-            raise
+        write_rows(rows, args.output)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 
