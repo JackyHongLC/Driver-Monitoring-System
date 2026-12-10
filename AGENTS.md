@@ -26,7 +26,7 @@
 | 模組與路徑 | 目前進度 | 下一步或依賴 |
 | --- | --- | --- |
 | 雙視角回放 `src/monitor.py` | [整合提案](README.md#雙視角錄影回放整合提案)可免權重檢查兩路錄影時間，再配對推論 | 用同時段實拍片確認同步、遮擋和時間漂移 |
-| 雙鏡頭 [取像](src/cameras.py) 與 [推論](src/live.py) | [試跑提案](README.md#雙鏡頭推論試跑提案)已串接預警與回放，可分路檢查取樣間隔和每秒有效配對數 | 實機確認鏡頭位置、時間差、推論間隔與斷線處理 |
+| 雙鏡頭 [取像](src/cameras.py) 與 [推論](src/live.py) | [試跑提案](README.md#雙鏡頭推論試跑提案)可另存雙路觀測，供動作回放、重算預警與哈欠計次 | 實機確認鏡頭位置、時間差、斷線處理與寫檔對取樣間隔的影響 |
 | 疲勞偵測 `src/fatigue/` | 本分支新增單幀轉接提案，原疲勞分支未變動 | 與疲勞模組確認 YOLOv8 睜眼、閉眼、哈欠的類別對照與輸出格式 |
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可[離線展示](docs/distraction.md#課程展示)單幀範例或錄影回放結果 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可讀雙路 JSONL，分開計算閉眼與分心持續時間 | 用同步實拍資料校準並確認解除規則 |
@@ -223,3 +223,9 @@
 - 執行 `python -S -m src.ui.warnings --output results/warning-actions.html` 可看合成展示。已有雙路錄影觀測時，依 [README](README.md#從雙路錄影試算預警提案) 使用 `--monitor` 和四個門檻。沿用 `e212f84` 的計時及預警檔格式，未更動疲勞分支 `ddbda15`。僅有預警檔時隱藏動作與門檻。
 - Windows、Python 3.11，127 項免訓練測試通過。執行 `python -S -m unittest discover -s tests -p "test_monitor_ui.py"` 可重跑新增 6 項。以合成資料在離線靜音 Chrome 驗證桌機與手機尺寸、低信心、缺樣本、無效分類、舊檔回放及提示音觸發。
 - 尚未用實拍驗證分數、校準門檻或測試 Jetson。下一步用同步錄影比對動作切換與預警時機，尤其注意不同分心動作會連續計時。
+
+### 2026-12-10｜雙鏡頭試跑另存觀測｜feature/distraction｜整合提案
+
+- 依 [README](README.md#雙鏡頭推論試跑提案) 加上 `--monitor-output results/live-monitor.jsonl`，可沿用 `3b9216d` 的動作回放與哈欠計次。標準輸出及原預警檔格式不變。觀測檔含眼嘴框及行為分數，只留本機。疲勞分支 `ddbda15` 仍自行開啟鏡頭，請勿同時執行。
+- Windows、Python 3.11，132 項免訓練測試通過。執行 `python -m unittest discover -s tests -p "test_live_cli.py"` 可重跑 15 項試跑測試，含缺幀拆列、提早關窗、既有檔案保護及中斷清理。
+- 另以兩路合成影格、模擬眼嘴偵測和隨機權重的 MobileNetV3 測試 8 次取樣，含 1 次超差和 1 次側面讀取失敗。用相同門檻重算的 9 行預警與試跑檔逐位元組一致，回放保留 7 筆側面分類，正面第 500 毫秒計入一次哈欠候選。未測實體鏡頭、實拍準確度或 Jetson。下一步用相同取樣設定比較另存觀測前後的 `p95_interval_ms` 和 `valid_pairs_per_second`。

@@ -11,8 +11,13 @@ import numpy as np
 
 from src import live
 from src.distraction.demo import observations
-from src.ui.warnings import render
+from src.ui.warnings import render, render_monitor
+from src.warning.replay import preview
+from src.warning.yawns import analyze
 from test_warning_ui import embedded
+
+
+THRESHOLDS = dict(eye_ms=100, distraction_ms=200, max_gap_ms=150, min_score=.7)
 
 
 class LiveCLITest(unittest.TestCase):
@@ -25,6 +30,7 @@ class LiveCLITest(unittest.TestCase):
         self.fatigue.touch()
         self.distraction.touch()
         self.output = root / "預警.jsonl"
+        self.monitor = root / "觀測.jsonl"
         self.face = np.zeros((8, 8, 3), dtype=np.uint8)
         self.body = np.ones_like(self.face)
         self.closed = False
@@ -56,8 +62,7 @@ class LiveCLITest(unittest.TestCase):
 
     def cli(self, display=False, bell=False, terminal=False, **options):
         args = dict(front=0, side=1, samples=3, tolerance_ms=10, fatigue=self.fatigue,
-                    distraction=self.distraction, eye_ms=100, distraction_ms=200,
-                    max_gap_ms=150, min_score=.7, output=self.output)
+                    distraction=self.distraction, output=self.output, **THRESHOLDS)
         args.update(options)
         argv = ["live"]
         if display:
@@ -169,6 +174,7 @@ class LiveCLITest(unittest.TestCase):
 
     def test_relative_clocks_thresholds_and_html_handoff(self):
         self.assertEqual(self.cli(), 0)
+        self.assertEqual(list(self.output.parent.glob("*.jsonl")), [self.output])
         self.load.assert_called_once_with(self.fatigue, self.distraction)
         self.assertEqual(self.read.call_count, 3)
         self.assertTrue(self.closed)
@@ -180,6 +186,79 @@ class LiveCLITest(unittest.TestCase):
         page = self.output.with_suffix(".html")
         render(self.output, page)
         self.assertEqual(embedded(page), {"example": False, "rows": rows, "starts": [1, 2]})
+
+    def test_monitor_round_trip_to_warnings_actions_and_yawns(self):
+        eyes, action = self.load.return_value
+
+        def yawning(frame, time):
+            face = eyes(frame, time)
+            face["detections"].append(dict(label="yawning", confidence=.95, xyxy=[0, 1, 4, 5]))
+            return face
+
+        self.load.return_value = (yawning, action)
+        self.assertEqual(self.cli(monitor_output=self.monitor), 0)
+        self.assertEqual(self.read.call_count, 3)
+        self.assertEqual(self.output.read_text(encoding="utf-8"), self.stdout.getvalue())
+        page = self.monitor.with_suffix(".html")
+        thresholds = json.loads(self.stderr.getvalue())["monitor_thresholds"]
+        self.assertEqual(thresholds, THRESHOLDS)
+        render_monitor(self.monitor, page, **thresholds)
+        data = embedded(page)
+        self.assertEqual(data["rows"], list(observations(self.output)))
+        self.assertEqual([a["class_id"] for a in data["actions"]], ["c1"] * 3)
+        yawns = analyze(observations(self.monitor), min_yawn_ms=100, separation_ms=100,
+                        max_gap_ms=150, window_ms=1000, min_count=2, min_score=.7)
+        self.assertEqual([(r["timestamp_ms"], r["count"]) for r in yawns], [(0, 0), (100, 1), (200, 1)])
+
+    def test_monitor_keeps_both_split_rows_on_display_stop_after_failed_read(self):
+        self.read.side_effect = [((9000, None), (9011, self.body))]
+        with patch.object(live, "window") as window:
+            window.return_value.__enter__.return_value.return_value = False
+            self.assertEqual(self.cli(display=True, monitor_output=self.monitor), 1)
+        self.read.assert_called_once()
+        front, side = observations(self.monitor)
+        self.assertEqual((front["unpaired_view"], side["unpaired_view"]), ("front", "side"))
+        self.assertFalse(front["fatigue"]["valid"])
+        self.assertTrue(side["distraction"]["valid"])
+        warnings = list(observations(self.output))
+        self.assertEqual([r["timestamp_ms"] for r in warnings], [0, 11])
+        self.assertEqual(warnings, list(preview([front, side], **THRESHOLDS)))
+
+    def test_monitor_paths_must_be_distinct_and_new_before_opening_cameras(self):
+        with self.assertRaises(SystemExit) as error:
+            self.cli(monitor_output=self.output)
+        self.assertEqual(error.exception.code, 2)
+        self.assertFalse(self.output.exists())
+        for existing, other in ((self.monitor, self.output), (self.output, self.monitor)):
+            with self.subTest(existing=existing):
+                existing.write_bytes(b"existing")
+                with self.assertRaises(SystemExit) as error:
+                    self.cli(monitor_output=self.monitor)
+                self.assertEqual(error.exception.code, 2)
+                self.assertEqual(existing.read_bytes(), b"existing")
+                self.assertFalse(other.exists())
+                existing.unlink()
+        self.open.assert_not_called()
+
+    def test_unwritable_monitor_destination_rolls_back_only_new_warning_file(self):
+        self.monitor.write_bytes(b"existing file instead of a directory")
+        with self.assertRaises(SystemExit) as error:
+            self.cli(monitor_output=self.monitor / "trial.jsonl")
+        self.assertEqual(error.exception.code, 2)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.monitor.read_bytes(), b"existing file instead of a directory")
+        self.open.assert_not_called()
+
+    def test_monitor_and_warning_partials_removed_on_failure_or_interrupt(self):
+        for failure, expected in ((RuntimeError(), SystemExit), (KeyboardInterrupt(), KeyboardInterrupt)):
+            with self.subTest(failure=failure):
+                self.closed = False
+                self.read.side_effect = [((9000, self.face), (9010, self.body)), failure]
+                with self.assertRaises(expected):
+                    self.cli(monitor_output=self.monitor)
+                self.assertTrue(self.closed)
+                self.assertFalse(self.output.exists())
+                self.assertFalse(self.monitor.exists())
 
     def test_unreadable_or_late_pairs_never_count_as_synchronized(self):
         self.read.side_effect = [((9000, None), (9005, self.body)),

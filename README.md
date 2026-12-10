@@ -9,7 +9,7 @@
 | 想修改的功能 | 從哪裡開始 | 交給下一個模組的內容 |
 | --- | --- | --- |
 | 檢查雙鏡頭與對齊錄影 | [雙鏡頭取像](src/cameras.py) · [讀取影格](src/video.py) · [雙路回放](src/monitor.py) | 正面給疲勞、側面給分心。錄影可配對推論，實機可先檢查取像 |
-| 雙鏡頭推論試跑 | [取像與計時](src/live.py) | 逐筆輸出預警，結束後可產生回放頁面。實機效能待測 |
+| 雙鏡頭推論試跑 | [取像與計時](src/live.py) | 逐筆輸出預警，可另存雙路觀測供動作回放與哈欠計次。實機效能待測 |
 | 正面眼嘴偵測 | [單幀轉接提案](src/fatigue/adapter.py) · [疲勞分支原範例](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/src/webcam_test.py) | YOLOv8 眼嘴框、類別與分數，格式待確認 |
 | 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [訓練](training/train_distraction.py) · [換機重測](training/evaluate_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
 | 閉眼與分心預警 | [離線計時提案](src/warning/replay.py) | 各路的時間、狀態與持續毫秒數，交給回放介面 |
@@ -57,13 +57,21 @@ python -m src.ui.warnings results/live.jsonl --output results/live.html
 
 第一行開啟兩支鏡頭，每次取像後依序推論並輸出預警。時間從第一次正面取像起算。同次取像超出容許差時拆成兩筆，無樣本的通道保留 `null`。取像間隔也包含推論耗時，若超過 `--max-gap-ms` 就會重新計時。請檢查間隔後再解讀預警。
 
-預設不開視窗。在第一行末尾加上 `--display` 可開啟 `LIVE TRIAL` 面板，逐筆顯示正面閉眼與側面分心狀態，不顯示或儲存影像。按 Q、Esc 或關閉視窗會完成當次取樣並保留預警 JSONL，超差拆成兩列時也會寫完第二列。無桌面環境請省略此選項。
+**想在試跑後核對動作或重新調整門檻**，請在第一行末尾加上 `--monitor-output results/live-monitor.jsonl`。預設只寫預警。另存的觀測檔與預警逐列對應，含兩路取樣時間、眼嘴框座標與分數、側面動作與各類分數，不含影像。兩個檔案都要用不同的新檔名，請留在本機。額外寫檔耗時也會計入試跑。
+
+試跑結束後，用下列命令回放。要重現同一批預警，請沿用摘要中 `monitor_thresholds` 的四個門檻。也可以把同一份觀測檔交給[哈欠計次](#從正面觀測試算哈欠次數提案)，無須再開鏡頭。
+
+```sh
+python -m src.ui.warnings --monitor results/live-monitor.jsonl --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/live-actions.html
+```
+
+預設不開視窗。在 `src.live` 命令加上 `--display` 可開啟 `LIVE TRIAL` 面板，逐筆顯示正面閉眼與側面分心狀態，不顯示或儲存影像。按 Q、Esc 或關閉視窗會完成當次取樣並保留已選的輸出檔，超差拆成兩列時也會寫完第二列。無桌面環境請省略此選項。
 
 試跑也可單獨加 `--bell`。當標準錯誤連接互動終端機時，程式向終端機送出響鈴請求。實際聲音取決於終端機和系統設定。預設關閉，重新導向標準錯誤至檔案時也會保持靜音。摘要中的 `warning_starts` 分別統計閉眼與分心警示起點，`bell_requested` 記錄是否指定選項，`bell_requests` 是送出的請求次數，無法據此確認喇叭有出聲。
 
 試跑與網頁採用同一規則。每路進入 `warning` 時計一次，連續警示或缺少該路樣本不重複計數。兩路同一列開始只提示一次。`unknown`、`pending` 或 `clear` 之後再次觸發會重新計數。這項統計只代表狀態轉換，不能當作實際違規次數。
 
-結束摘要的 `samples` 是實際取樣次數，`both_valid` 是符合時間差且兩路可讀的組數，`rows` 是預警列數。無有效配對時回傳 1，保留紀錄供排查。程式出錯或 Ctrl+C 中斷會釋放鏡頭並移除未完成的輸出。第二行用完成的紀錄建立離線介面。尚未在實機量測速度或校準門檻。
+結束摘要的 `samples` 是實際取樣次數，`both_valid` 是符合時間差且兩路可讀的組數，`rows` 是預警列數。無有效配對時回傳 1，保留紀錄供排查。程式出錯或 Ctrl+C 中斷會釋放鏡頭並移除未完成的輸出。尚未在實機量測速度或校準門檻。
 
 試跑結束後，查看標準錯誤輸出的最後一行 JSON，換機比對時一起保留命令與摘要。
 
@@ -95,7 +103,7 @@ python -m src.monitor --front results/front.mp4 --side results/side.mp4 --fatigu
 2. **核對配對**。程式按順序比較兩路最早尚未使用的影格，在上限內就配對，否則只輸出較早的一路。每幀最多使用一次。摘要的 `paired` 是時間配對筆數，`both_valid` 是配對且兩張都讀取成功的筆數。若後者為零，命令回傳 1，請檢查錄影和校時。
 3. **判讀資料**。每行以較早的校正時間作為 `timestamp_ms`，`skew_ms` 是側面減正面的毫秒差，未配對時為 `null`。`fatigue` 和 `distraction` 各自保留校正時間。未配對列用 `unpaired_view` 標明本次取樣來自 `front` 或 `side`。另一側用該行時間標記 `valid=false` 並清空結果。正面有效但無眼嘴框時 `detections=[]`，無法據此判定清醒。分心單路展示請繼續使用原本的回放命令。
 
-本工具只處理錄影。若只有一台攝影機，需另用該角度的標註資料驗證兩個模型，再決定是否可共用。
+本工具只處理錄影。只有一個視角時，請單獨測試該視角的模組，避免把同一段錄影交給兩路。
 
 ## 從雙路錄影試算預警（提案）
 
@@ -129,7 +137,7 @@ python -m src.ui.warnings --monitor results/monitor.jsonl --eye-ms 1000 --distra
 
 ## 從正面觀測試算哈欠次數（提案）
 
-使用雙路錄影回放產生的 `monitor.jsonl`。只有這份觀測檔保留眼嘴框，預警檔 `warnings.jsonl` 和 `live.jsonl` 沒有這些欄位。以下數值只示範操作，尚未用實拍校準。
+使用錄影回放的 `monitor.jsonl`，或把下方輸入換成雙鏡頭試跑另存的 `results/live-monitor.jsonl`。預警檔 `warnings.jsonl` 和 `live.jsonl` 沒有眼嘴框。以下數值只示範操作，尚未用實拍校準。
 
 ```sh
 python -m src.warning.yawns results/monitor.jsonl --min-yawn-ms 500 --separation-ms 400 --max-gap-ms 150 --window-ms 2500 --min-count 2 --min-score 0.7 --output results/yawns.jsonl

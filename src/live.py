@@ -1,5 +1,6 @@
-"""Run a bounded dual-camera warning trial. Only warning records are saved."""
+"""Run a bounded dual-camera warning trial. Optionally save observations without images."""
 import argparse
+from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
 import sys
@@ -72,12 +73,35 @@ def observations(front, side, *, samples, tolerance_ms, fatigue, distraction, ti
             yield observe(None, b, fatigue, distraction)
 
 
+@contextmanager
+def trial_outputs(output, monitor_output):
+    """Keep both logs only after every stream has closed successfully."""
+    with ExitStack() as rollback:
+        with ExitStack() as files:
+            def create(path):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                stream = files.enter_context(path.open("x", encoding="utf-8"))
+                rollback.callback(path.unlink, missing_ok=True)
+                return stream
+
+            yield create(output), create(monitor_output) if monitor_output is not None else None
+        rollback.pop_all()
+
+
+def record_observations(rows, stream):
+    """Pass each observation on to the timers without another capture or prediction."""
+    for row in rows:
+        print(json.dumps(row, ensure_ascii=False, allow_nan=False), file=stream, flush=True)
+        yield row
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("front", "side", "samples", "tolerance-ms"):
         parser.add_argument("--" + name, type=int, required=True)
     for name in ("fatigue", "distraction", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--monitor-output", type=Path, help="Also save dual-view observation JSONL for replay.")
     add_thresholds(parser)
     parser.add_argument("--display", action="store_true", help="Show warning states locally. Press Q or Esc to finish.")
     parser.add_argument("--bell", action="store_true", help="Request a terminal bell on each new warning row.")
@@ -87,16 +111,19 @@ def main():
     try:
         check_sampling(args.samples, args.tolerance_ms)
         validate_thresholds(**thresholds)
-        if args.output.exists():
-            raise FileExistsError(args.output)
+        if args.monitor_output is not None and args.monitor_output.resolve() == args.output.resolve():
+            raise ValueError("預警與雙路觀測須指定不同的輸出檔")
+        for path in (args.output, args.monitor_output):
+            if path is not None and path.exists():
+                raise FileExistsError(path)
         fatigue, distraction = load_predictors(args.fatigue, args.distraction)
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        stream = args.output.open("x", encoding="utf-8")
-        try:
-            with stream, window(args.display) as show, open_pair(args.front, args.side) as (front, side):
+        with trial_outputs(args.output, args.monitor_output) as (stream, monitor):
+            with window(args.display) as show, open_pair(args.front, args.side) as (front, side):
                 timing = TrialTiming()
                 capture = observations(front, side, samples=args.samples, tolerance_ms=args.tolerance_ms,
                                        fatigue=fatigue, distraction=distraction, timing=timing)
+                if monitor is not None:
+                    capture = record_observations(capture, monitor)
                 rows = 0
                 stop = False
                 onsets = WarningOnsets()
@@ -119,9 +146,8 @@ def main():
                 summary = timing.summary(rows, perf_counter_ns() - start, args.tolerance_ms, args.max_gap_ms)
                 summary.update(display=args.display, stopped_by_user=stop, warning_starts=onsets.counts,
                                bell_requested=args.bell, bell_requests=bell_requests)
-        except BaseException:
-            args.output.unlink(missing_ok=True)
-            raise
+                if monitor is not None:
+                    summary["monitor_thresholds"] = thresholds
     except (ImportError, OSError, ValueError, RuntimeError, KeyError, cv2.error) as error:
         parser.error(str(error))
     if bell_requests:
