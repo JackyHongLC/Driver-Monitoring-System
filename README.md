@@ -13,7 +13,7 @@
 | 正面眼嘴偵測 | [單幀轉接提案](src/fatigue/adapter.py) · [疲勞分支原範例](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/src/webcam_test.py) | YOLOv8 眼嘴框、類別與分數，格式待確認 |
 | 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [訓練](training/train_distraction.py) · [換機重測](training/evaluate_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
 | 閉眼與分心預警 | [離線計時提案](src/warning/replay.py) | 各路的時間、狀態與持續毫秒數，交給回放介面 |
-| 哈欠次數 | [候選事件計次](src/warning/yawns.py) | 從正面偵測結果試算一段時間內的次數，獨立輸出供比對 |
+| 哈欠次數 | [候選事件計次](src/warning/yawns.py) | 從正面偵測結果試算近期次數，可獨立輸出或在雙路回放對照 |
 | 預警介面 | [即時面板](src/ui/panel.py) · [視窗控制](src/ui/display.py) · [回放資料](src/ui/warnings.py) · [網頁](src/ui/warnings.html) | 試跑與網頁回放可分別開啟提示音，共用[警示起點判斷](src/warning/onsets.py) |
 | 分心模型部署 | [匯出](src/distraction/__main__.py) · [多張比對](src/distraction/compare.py) · [換機核對](src/distraction/deployment.py) | ONNX、同名 JSON 清單與本機比對報告。Jetson Orin Nano 的 TensorRT FP16 推論待實測 |
 | [Jetson 部署步驟](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | [環境檢查](src/distraction/jetson.py) · [建置引擎](src/distraction/build_engine.py) · [比對分數](src/distraction/compare_engine.py) · [量測效能](src/distraction/benchmark_engine.py) | 核對分類與分數，再量測引擎延遲和 FPS。實機待測 |
@@ -29,6 +29,8 @@ python -m src.ui.warnings --output results/dual-warning.html
 ```
 
 連按兩次「下一次警示」。第 2.5 秒正面閉眼觸發，第 3 秒側面分心也觸發，畫面顯示「右手傳訊息（c1）82.0%」。這是合成分數。拖到第 5 秒可看見正面無法判讀，第 6.5 秒側面沒有樣本，動作和分數會清空。色帶按筆數排列，播放依時間戳推進。輸出檔已存在時請換檔名。
+
+正面卡片另列哈欠候選。範例在第 1 秒和第 3 秒各計一次。第 5 秒雖然無法判讀當下的嘴部狀態，最近 4 秒內仍有第 3 秒的紀錄。哈欠計次只供對照，不會啟動提示音或改變「下一次警示」的位置。
 
 網頁預設靜音。按「提示音關閉」切換為開啟，再按「重播」。範例在第 2.5 秒和第 3 秒各提示一次。暫停、拖曳及手動跳轉不發聲。瀏覽器不支援音訊時仍可看畫面。舊版 HTML 請用原本的預警 JSONL 重新產生。
 
@@ -143,7 +145,13 @@ python -m src.ui.warnings --monitor results/monitor.jsonl --eye-ms 1000 --distra
 python -m src.warning.yawns results/monitor.jsonl --min-yawn-ms 500 --separation-ms 400 --max-gap-ms 150 --window-ms 2500 --min-count 2 --min-score 0.7 --output results/yawns.jsonl
 ```
 
-1. 只依正面取樣時間計算，略過只有側面的列。達標的 `yawning` 框連續出現 500 毫秒才記一筆 `new_event=true`。同幀多框或連續出現都只算一次。
+若要在同一頁對照哈欠、閉眼與側面動作，可直接讀雙路觀測檔。下列命令與上方計次使用相同門檻。網頁中的三項判斷共用 `--max-gap-ms` 和 `--min-score`。省略四個哈欠參數就會隱藏計次。
+
+```sh
+python -m src.ui.warnings --monitor results/monitor.jsonl --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 150 --min-score 0.7 --min-yawn-ms 500 --separation-ms 400 --window-ms 2500 --min-count 2 --output results/review-yawns.html
+```
+
+1. 只依正面取樣時間計算。只有側面樣本時，獨立計次檔略過該列，回放頁面顯示「無正面樣本」並清空本筆顯示。達標的 `yawning` 框連續出現 500 毫秒才記一筆 `new_event=true`。同幀多框或連續出現都只算一次。
 2. 模型沒有「嘴巴閉合」類別。此提案以連續 400 毫秒有達標眼睛框、且完全沒有哈欠框作為兩次事件的分隔。空畫面、未檢出或哈欠框全低於門檻時標為 `unknown`。遇到這些狀況或取樣間隔超過 150 毫秒就重新計時，仍須符合分隔條件才會計入下一次哈欠。
 3. 每筆 `count` 統計最近 2,500 毫秒達標的候選事件，剛好滿 2,500 毫秒的舊事件移出。`frequent=true` 代表視窗內至少兩次，即使當下無法判讀也可能成立。目前只供比對，未接警示音或判定整體疲勞。
 

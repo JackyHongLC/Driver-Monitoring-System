@@ -26,7 +26,9 @@
   .duration { text-align:right; color:#4c6474; font-size:14px }
   .elapsed { display:block; color:#152f42; font-size:22px; font-weight:650; overflow-wrap:anywhere }
   .stamp { overflow-wrap:anywhere }
-  #action { margin-top:10px; padding-top:8px; border-top:1px solid #dbe4e9; font-weight:650; overflow-wrap:anywhere }
+  #action,#yawn { margin-top:10px; padding-top:8px; border-top:1px solid #dbe4e9; font-weight:650; overflow-wrap:anywhere }
+  #yawn { white-space:pre-line; min-height:calc(3em + 9px) }
+  #yawn.frequent { color:#5a4d87 }
   #action.low { color:#935300 }
   #thresholds { margin-top:5px; overflow-wrap:anywhere }
   [data-state="clear"] { --signal:#21877c; --ink:#09675e }
@@ -63,7 +65,7 @@
     .elapsed { font-size:19px }
     .line { gap:6px }
     .stamp,.hint,header p,footer { font-size:14px }
-    #action { font-size:15px; margin-top:6px; padding-top:6px }
+    #action,#yawn { font-size:15px; margin-top:6px; padding-top:6px }
     nav { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; padding-top:12px }
     button,#play { min-width:0; padding:7px 2px; font-size:15px }
     #jump,#sound { grid-column:span 2 }
@@ -79,6 +81,7 @@
     <div class="line"><h1>雙視角預警回放</h1><span id="source"></span></div>
     <p>正面與側面分開計時，每筆只顯示當下的觀測結果。</p>
     <p id="thresholds" hidden></p>
+    <p id="yawnThresholds" hidden></p>
   </header>
   <section class="channels" aria-label="兩路預警狀態">
     <article id="closed_eye">
@@ -88,6 +91,7 @@
       </div>
       <div class="line readout"><p class="state" aria-live="polite"></p><p class="duration">持續時間<span class="elapsed"></span></p></div>
       <p class="hint"></p>
+      <p id="yawn" hidden></p>
     </article>
     <article id="distraction">
       <div class="line">
@@ -123,7 +127,7 @@
 <script id="data" type="application/json">/* WARNING_DATA */</script>
 <script>
 const get = id => document.getElementById(id)
-const {example, rows, starts, actions, thresholds} = JSON.parse(get('data').textContent)
+const {example, rows, starts, actions, thresholds, yawns, yawn_thresholds: yawnLimits} = JSON.parse(get('data').textContent)
 const states = {
   clear: ['未觸發', '此路計時已歸零。'],
   pending: ['正在累積', '持續時間尚未達到此路門檻。'],
@@ -134,6 +138,19 @@ const states = {
 const stateOf = sample => sample === null ? 'missing' : sample.state
 const ms = value => value == null ? '—' : value + ' ms'
 const percent = value => (value * 100).toFixed(1) + '%'
+const yawnStates = {
+  idle: '未見哈欠', pending: '正在計時', counted: '已計入',
+  held: '持續中，不重複計次', separating: '等待分隔', unknown: '無法判讀'
+}
+const hasYawns = Array.isArray(yawns) && yawnLimits != null
+const recent = hasYawns ? '近 ' + yawnLimits.window_ms / 1000 + ' 秒' : ''
+if (hasYawns) {
+  get('yawn').hidden = false
+  get('yawnThresholds').hidden = false
+  get('yawnThresholds').textContent = '哈欠候選　持續 ' + ms(yawnLimits.min_yawn_ms) +
+    ' · 分隔 ' + ms(yawnLimits.separation_ms) + ' · ' + recent + '達 ' + yawnLimits.min_count +
+    ' 次僅供參考，不能據此判定疲勞。'
+}
 const hasActions = Array.isArray(actions) && thresholds != null
 if (hasActions) {
   get('action').hidden = false
@@ -241,6 +258,14 @@ function show(i) {
     card.querySelector('.hint').textContent = states[state][1]
     card.querySelector('.stamp').textContent = '取樣 ' + ms(sample?.timestamp_ms)
     card.querySelector('.elapsed').textContent = ms(sample?.elapsed_ms)
+  }
+  if (hasYawns) {
+    const yawn = yawns[i]
+    get('yawn').classList.toggle('frequent', Boolean(yawn?.frequent))
+    get('yawn').textContent = yawn
+      ? '哈欠候選　' + (yawn.new_event ? '本筆新增 1 次' : yawnStates[yawn.state]) +
+        '\n' + recent + '共 ' + yawn.count + ' 次' + (yawn.frequent ? ' · 已達次數門檻' : '')
+      : '哈欠候選　無正面樣本'
   }
   if (hasActions) {
     const action = row.distraction === null ? null : actions[i]

@@ -7,9 +7,11 @@ from pathlib import Path
 from ..distraction.demo import observations
 from ..warning.onsets import WarningOnsets
 from ..warning.replay import add_thresholds, preview
+from ..warning.yawns import add_yawn_thresholds, analyze
 
 
 EXAMPLE_THRESHOLDS = dict(eye_ms=1000, distraction_ms=2000, max_gap_ms=750, min_score=.7)
+EXAMPLE_YAWNS = dict(min_yawn_ms=500, separation_ms=500, window_ms=4000, min_count=2)
 
 
 def example_observations():
@@ -19,6 +21,8 @@ def example_observations():
     for time in range(0, 8001, 500):
         label = "closed_eye" if 1500 <= time < 4000 else "open_eye"
         boxes = [] if time == 5000 else [dict(label=label, confidence=.95)]
+        if time in (500, 1000, 2500, 3000, 3500):
+            boxes.append(dict(label="yawning", confidence=.9))
         action = distracted if 1000 <= time < 4500 else normal
         if time in (5500, 6500):
             action = missing
@@ -88,22 +92,30 @@ def _write_page(clean, output, *, example, **details):
         stream.write(template.replace("/* WARNING_DATA */", payload))
 
 
-def render_monitor(source, output, *, eye_ms, distraction_ms, max_gap_ms, min_score):
+def render_monitor(source, output, *, eye_ms, distraction_ms, max_gap_ms, min_score, yawn_thresholds=None):
     thresholds = dict(eye_ms=eye_ms, distraction_ms=distraction_ms, max_gap_ms=max_gap_ms, min_score=min_score)
-    # Consume both iterators in lockstep. Only keep the current action after preview validates it.
+    # Advance all consumers together so the source is read once, even for a split camera pair.
     inputs, originals = tee(example_observations() if source is None else observations(source))
+    details = {}
+    if yawn_thresholds is not None:
+        inputs, front_inputs = tee(inputs)
+        events = analyze(front_inputs, **yawn_thresholds, max_gap_ms=max_gap_ms,
+                         min_score=min_score, aligned=True)
+        details = dict(yawn_thresholds=yawn_thresholds, yawns=[])
     warnings = validated(preview(inputs, **thresholds))
     clean, actions = [], []
     for warning, record in zip(warnings, originals, strict=True):
         side = record["distraction"]
         clean.append(warning)
         actions.append({key: side[key] for key in ("class_id", "label", "confidence")} if side["valid"] else None)
-    _write_page(clean, output, example=source is None, actions=actions, thresholds=thresholds)
+        if yawn_thresholds is not None:
+            details["yawns"].append(next(events))
+    _write_page(clean, output, example=source is None, actions=actions, thresholds=thresholds, **details)
 
 
 def render(source, output):
     if source is None:
-        render_monitor(None, output, **EXAMPLE_THRESHOLDS)
+        render_monitor(None, output, **EXAMPLE_THRESHOLDS, yawn_thresholds=EXAMPLE_YAWNS)
     else:
         _write_page(list(validated(observations(source))), output, example=False)
 
@@ -113,14 +125,19 @@ def main():
     parser.add_argument("source", nargs="?", type=Path, help="Warning JSONL. Omit for a synthetic example.")
     parser.add_argument("--monitor", type=Path, help="Dual observation JSONL. Requires all four thresholds.")
     add_thresholds(parser, required=False)
+    add_yawn_thresholds(parser.add_argument_group("Optional yawn count with --monitor (provide all four)"),
+                        required=False)
     parser.add_argument("--output", type=Path, required=True, help="New local HTML file")
     args = parser.parse_args()
     thresholds = {key: getattr(args, key) for key in EXAMPLE_THRESHOLDS}
+    yawns = {key: getattr(args, key) for key in EXAMPLE_YAWNS if getattr(args, key) is not None}
+    if yawns and (args.monitor is None or yawns.keys() != EXAMPLE_YAWNS.keys()):
+        parser.error("哈欠計次須搭配 --monitor 並指定 --min-yawn-ms、--separation-ms、--window-ms、--min-count")
     try:
         if args.monitor is not None:
             if args.source is not None or None in thresholds.values():
                 parser.error("--monitor 須單獨使用並指定 --eye-ms、--distraction-ms、--max-gap-ms、--min-score")
-            render_monitor(args.monitor, args.output, **thresholds)
+            render_monitor(args.monitor, args.output, **thresholds, yawn_thresholds=yawns or None)
         else:
             if any(value is not None for value in thresholds.values()):
                 parser.error("指定預警門檻時須提供 --monitor")

@@ -9,12 +9,15 @@ import unittest
 from src.distraction.deployment import PROFILES
 from src.ui.warnings import render_monitor
 from src.warning.replay import preview
+from src.warning.yawns import analyze
 from test_warning import sample
 from test_warning_ui import embedded
 
 
 OPTIONS = dict(eye_ms=100, distraction_ms=200, max_gap_ms=100, min_score=.7)
 FLAGS = ["--eye-ms", "100", "--distraction-ms", "200", "--max-gap-ms", "100", "--min-score", "0.7"]
+YAWN_OPTIONS = dict(min_yawn_ms=100, separation_ms=100, window_ms=1000, min_count=2)
+YAWN_FLAGS = ["--min-yawn-ms", "100", "--separation-ms", "100", "--window-ms", "1000", "--min-count", "2"]
 
 
 def sam_sample(time):
@@ -35,8 +38,9 @@ class MonitorUITest(unittest.TestCase):
     def write(self, rows):
         self.source.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
 
-    def cli(self, *args):
-        return subprocess.run([sys.executable, "-S", "-m", "src.ui.warnings", "--monitor", str(self.source),
+    def cli(self, *args, monitor=True):
+        source = ["--monitor", str(self.source)] if monitor else []
+        return subprocess.run([sys.executable, "-S", "-m", "src.ui.warnings", *source,
                                *args, "--output", str(self.output)], capture_output=True)
 
     def test_cli_keeps_timers_and_only_public_action_fields(self):
@@ -48,10 +52,62 @@ class MonitorUITest(unittest.TestCase):
         data = embedded(self.output)
         self.assertIs(data["example"], False)
         self.assertEqual(data["thresholds"], OPTIONS)
+        self.assertNotIn("yawns", data)
+        self.assertNotIn("yawn_thresholds", data)
         self.assertEqual(data["rows"], list(preview(rows, **OPTIONS)))
         self.assertEqual(data["starts"], [1, 2])
         self.assertEqual(data["actions"], [dict(class_id="c1", label="右手傳訊息", confidence=.82)] * 3)
         self.assertNotIn("private-camera-id", self.output.read_text(encoding="utf-8"))
+
+    def test_yawns_use_front_clock_and_skip_side_only_rows_without_changing_alerts(self):
+        rows = [dict(sample(t + 5, ("closed_eye", "yawning"), skew=-5), timestamp_ms=t)
+                for t in (0, 100, 200)]
+        rows.insert(1, sample(50, eyes=None, skew=None))
+        rows.append(sample(300, eyes=None))
+        self.write(rows)
+        self.cli(*FLAGS, *YAWN_FLAGS).check_returncode()
+        data = embedded(self.output)
+        expected = list(analyze(rows, **YAWN_OPTIONS, max_gap_ms=100, min_score=.7))
+        expected.insert(1, None)
+        self.assertEqual(data["yawn_thresholds"], YAWN_OPTIONS)
+        self.assertEqual(data["yawns"], expected)
+        self.assertEqual(data["rows"], list(preview(rows, **OPTIONS)))
+        self.assertEqual(data["starts"], [2, 3])
+
+    def test_side_only_recording_has_no_yawn_observations(self):
+        self.write([sample(t, eyes=None, skew=None) for t in (0, 100)])
+        self.cli(*FLAGS, *YAWN_FLAGS).check_returncode()
+        self.assertEqual(embedded(self.output)["yawns"], [None, None])
+
+    def test_example_has_two_yawn_candidates_and_original_warning_starts(self):
+        self.cli(monitor=False).check_returncode()
+        data = embedded(self.output)
+        self.assertEqual(len(data["yawns"]), len(data["rows"]))
+        yawns = data["yawns"]
+        self.assertEqual([y["timestamp_ms"] for y in yawns if y["new_event"]], [1000, 3000])
+        self.assertTrue(yawns[6]["frequent"])
+        self.assertEqual((yawns[10]["state"], yawns[10]["count"]), ("unknown", 1))
+        self.assertEqual(yawns[-1]["count"], 0)
+        self.assertEqual(data["starts"], [5, 6])
+
+    def test_low_confidence_yawn_uses_same_score_as_warning_preview(self):
+        rows = [sample(t, ("open_eye", "yawning")) for t in (0, 100, 200)]
+        rows[1]["fatigue"]["detections"][1]["confidence"] = .69
+        self.write(rows)
+        self.cli(*FLAGS, *YAWN_FLAGS).check_returncode()
+        data = embedded(self.output)
+        self.assertEqual([r["state"] for r in data["yawns"]], ["pending", "unknown", "pending"])
+        self.assertEqual([r["closed_eye"]["state"] for r in data["rows"]], ["clear"] * 3)
+
+    def test_yawn_thresholds_require_monitor_and_a_complete_positive_set(self):
+        self.write([sample(0)])
+        incomplete = [YAWN_FLAGS[:i] + YAWN_FLAGS[i + 2:] for i in range(0, len(YAWN_FLAGS), 2)]
+        for args in incomplete + [[*YAWN_FLAGS[:-1], "0"]]:
+            with self.subTest(args=args):
+                self.assertEqual(self.cli(*FLAGS, *args).returncode, 2)
+                self.assertFalse(self.output.exists())
+        self.assertEqual(self.cli(*YAWN_FLAGS, monitor=False).returncode, 2)
+        self.assertFalse(self.output.exists())
 
     def test_low_score_is_visible_but_missing_side_never_reuses_an_action(self):
         low = sample(100)
@@ -95,8 +151,7 @@ class MonitorUITest(unittest.TestCase):
                 self.assertFalse(self.output.exists())
 
     def test_thresholds_require_monitor_and_zero_is_a_valid_score(self):
-        rejected = subprocess.run([sys.executable, "-S", "-m", "src.ui.warnings", *FLAGS,
-                                   "--output", str(self.output)], capture_output=True)
+        rejected = self.cli(*FLAGS, monitor=False)
         self.assertEqual(rejected.returncode, 2)
         self.assertFalse(self.output.exists())
         self.write([sample(0)])
