@@ -11,7 +11,7 @@
 | 檢查雙鏡頭與對齊錄影 | [雙鏡頭取像](src/cameras.py) · [讀取影格](src/video.py) · [雙路回放](src/monitor.py) | 正面給疲勞、側面給分心。錄影可配對推論，實機可先檢查取像 |
 | 雙鏡頭推論試跑 | [取像與計時](src/live.py) | 逐筆輸出預警，可另存雙路觀測供動作回放與哈欠計次。實機效能待測 |
 | 正面眼嘴偵測 | [單幀轉接提案](src/fatigue/adapter.py) · [疲勞分支原範例](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/src/webcam_test.py) | YOLOv8 眼嘴框、類別與分數，格式待確認 |
-| 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [訓練](training/train_distraction.py) · [換機重測](training/evaluate_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
+| 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練) · [換機重測](training/evaluate_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
 | 閉眼與分心預警 | [離線計時提案](src/warning/replay.py) | 各路的時間、狀態與持續毫秒數，交給回放介面 |
 | 哈欠次數 | [候選事件計次](src/warning/yawns.py) | 從正面偵測結果試算近期次數，可獨立輸出或在雙路回放對照 |
 | 預警介面 | [即時面板](src/ui/panel.py) · [視窗控制](src/ui/display.py) · [回放資料](src/ui/warnings.py) · [網頁](src/ui/warnings.html) | 試跑與網頁回放可分別開啟提示音，共用[警示起點判斷](src/warning/onsets.py) |

@@ -32,7 +32,7 @@
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可讀雙路 JSONL，分開計算閉眼與分心持續時間 | 用同步實拍資料校準並確認解除規則 |
 | 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | [離線計次提案](README.md#從正面觀測試算哈欠次數提案)支援獨立輸出與雙路回放，未接入警示音 | 與疲勞模組核對實拍遮擋及分隔條件 |
 | 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)支援提示音，即時與回放都能對照側面動作、分數與預警，回放另列正面哈欠候選 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
-| 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已固定 [SAM-DD 選樣順序](docs/distraction.md#sam-dd-側拍研究樣本)，可[換機重測最佳權重](docs/distraction.md#換機後重測最佳權重)及[量測板端效能](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 待正式資料驗證、實機建置與量測 |
+| 訓練與部署 `training/`、`src/distraction/` | 已啟動 [SAM-DD 側拍全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)，可[換機重測最佳權重](docs/distraction.md#換機後重測最佳權重)及[量測板端效能](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 完成後核對逐類召回、正常誤報與 ONNX，比對實拍及 Jetson |
 
 ## 跨模組約定
 
@@ -253,3 +253,10 @@
 - 執行 `python -m src.ui.display` 看合成示範，或在[雙鏡頭試跑](README.md#雙鏡頭推論試跑提案)加上 `--display`。面板與網頁回放共用當列分類，低信心標為未知，側面缺幀或只有正面時清空動作。沿用 `d4d6854` 的預警與觀測格式，不另取像或推論，未更動疲勞分支 `ddbda15`。
 - Windows、Python 3.11，152 項免訓練測試通過。執行 `python -m unittest discover -s tests -p "test_live*.py"` 可重跑 35 項。以模擬視窗、合成影格、模擬眼嘴偵測及隨機權重的 ONNX 分類試跑 8 次，含 1 次拆列與 1 次側面讀取失敗。9 列面板資料與網頁回放一致，其中 7 列有分類。另檢視雙路警示、低信心與缺樣本的合成畫面。
 - 未測實體鏡頭、桌面視窗操作或 Jetson。下一步在靜止環境以兩路實拍比對即時面板與回放，確認低信心、斷線恢復和顯示對取樣間隔的影響。
+
+### 2026-12-11｜SAM-DD 側拍全量訓練啟動｜feature/distraction
+
+- [全量轉換、分割雜湊與訓練命令](docs/distraction.md#sam-dd-側拍全量訓練)沿用十類定義與種子 58。22 位訓練、6 位驗證，合計 36,839 張側拍影格。Val 另留，正面未混入。分類層 5 輪，微調上限 30 輪，依驗證 macro F1 選模，微調連續 6 輪未提升即早停。既有小樣本模式及推論介面保留。
+- Windows、Python 3.10.19、PyTorch 2.5.1、torchvision 0.20.1、CUDA 12.1、RTX 4060 8 GB。正式開始前已通過分割核對、8 項轉換與訓練策略測試和一批 64 張合成影像的 GPU 微調測試。另在 Python 3.11 CPU 環境跑完 157 項專案測試。
+- 分類層 5 輪已完成，依驗證 macro F1 選中第 3 輪。該輪準確率 85.81%、macro F1 0.7456、正常單幀誤報 7.34%，其中調整眼鏡召回僅 23.20%。已在 CPU 重載這份權重並用一張驗證影像確認十類輸出。這是微調前的基準。
+- 模型和紀錄留在本機。接手前先查目前程序、逐輪紀錄及 `summary.json`，避免重複開訓。訓練完成後再記錄最佳輪次、逐類召回和正常誤報，重測 `best.pt`、比對 ONNX。尚無獨立測試或 Jetson 實測結果。

@@ -40,12 +40,21 @@ def classification_metrics(confusion):
             "predicted_counts": predictions.tolist()}
 
 
-def run_epoch(model, loader, device, optimizer=None):
+def sqrt_weights(counts):
+    """Square-root inverse frequencies in model class order, from training samples only."""
+    counts = torch.tensor(counts, dtype=torch.float32)
+    if counts.numel() == 0 or (counts <= 0).any():
+        raise ValueError("類別加權需要每類至少一筆訓練資料")
+    return (counts.mean() / counts).sqrt()
+
+
+def run_epoch(model, loader, device, optimizer=None, class_weights=None):
     training = optimizer is not None
     model.train(training)
     confusion = torch.zeros((len(CODES), len(CODES)), dtype=torch.long)
-    loss_total = 0.0
-    criterion = nn.CrossEntropyLoss()
+    loss_total = weight_total = 0.0
+    weights = class_weights.to(device) if training and class_weights is not None else None
+    criterion = nn.CrossEntropyLoss(weight=weights)
     with torch.set_grad_enabled(training):
         for step, (images, targets) in enumerate(loader, 1):
             images, targets = images.to(device), targets.to(device)
@@ -58,13 +67,16 @@ def run_epoch(model, loader, device, optimizer=None):
             if training:
                 loss.backward()
                 optimizer.step()
-            loss_total += loss.item() * len(images)
+            # CrossEntropyLoss averages by the sum of target weights within each batch.
+            mass = len(images) if weights is None else weights[targets].sum().item()
+            loss_total += loss.item() * mass
+            weight_total += mass
             indices = (targets * len(CODES) + logits.argmax(1)).cpu()
             confusion += torch.bincount(indices, minlength=len(CODES)**2).view_as(confusion)
             if step % 100 == 0:
                 print(f"  batch {step}/{len(loader)}", flush=True)
     n = len(loader.dataset)
-    return {"loss": loss_total / n, "accuracy": confusion.diag().sum().item() / n,
+    return {"loss": loss_total / weight_total, "accuracy": confusion.diag().sum().item() / n,
             "confusion": confusion.tolist(), **classification_metrics(confusion)}
 
 
@@ -77,10 +89,15 @@ def train(args, train_set, val_set, split):
     out.mkdir(parents=True, exist_ok=False)
     print("Run:", out, flush=True)
     codes, labels = PROFILES[args.profile]
+    weights = None
+    if args.class_weight == "sqrt":
+        weights = sqrt_weights([split["train"]["per_class"][code] for code in codes])
     metadata = {
         "profile": args.profile, "codes": codes, "labels": labels,
         "seed": args.seed, "batch_size": args.batch_size,
         "epochs": args.epochs, "fine_tune_epochs": args.fine_tune_epochs,
+        "selection": args.selection, "patience": args.patience, "class_weight": args.class_weight,
+        "class_weights": weights.tolist() if weights is not None else None,
         "split": split,
         "train_limit": args.train_per_class, "val_limit": args.val_per_class,
         "train_size": len(train_set), "validation_size": len(val_set),
@@ -88,6 +105,7 @@ def train(args, train_set, val_set, split):
     }
     best = out / "best.pt"
     best_score = (-1.0, float("-inf"))
+    print(f"selection={args.selection} patience={args.patience} class_weight={args.class_weight}", flush=True)
     for phase, epochs, lr in [("head", args.epochs, 1e-3), ("fine_tune", args.fine_tune_epochs, 1e-5)]:
         if not epochs:
             continue
@@ -102,22 +120,41 @@ def train(args, train_set, val_set, split):
         train_loader = DataLoader(train_data, batch_size=args.batch_size, shuffle=True)
         val_loader = DataLoader(val_data, batch_size=args.batch_size)
         optimizer = torch.optim.AdamW(network.parameters(), lr=lr)
+        phase_best, stale = -1.0, 0
         for epoch in range(1, epochs + 1):
             print(f"{phase} {epoch}/{epochs}", flush=True)
-            training = run_epoch(network, train_loader, device, optimizer)
+            training = run_epoch(network, train_loader, device, optimizer, class_weights=weights)
             validation = run_epoch(network, val_loader, device)
-            record = {"phase": phase, "epoch": epoch, "train": training, "validation": validation}
-            with (out / "metrics.jsonl").open("a", encoding="utf-8") as log:
-                print(json.dumps(record), file=log)
-            print(f"train={training['accuracy']:.2%} val={validation['accuracy']:.2%} val_loss={validation['loss']:.4f}")
-            score = (validation["accuracy"], -validation["loss"])
-            if score > best_score:
-                torch.save({**metadata, **record, "state_dict": model.state_dict()}, out / "pending.pt")
+            metric = validation[args.selection]
+            score = (metric, -validation["loss"])
+            is_best = score > best_score
+            # Only a strictly better fine-tuning metric resets patience. Loss breaks checkpoint ties.
+            if phase == "fine_tune":
+                stale = 0 if metric > phase_best else stale + 1
+                phase_best = max(phase_best, metric)
+            early_stopped = 0 < args.patience <= stale and epoch < epochs
+            completed = early_stopped or (epoch == epochs and (phase == "fine_tune" or not args.fine_tune_epochs))
+            record = {"phase": phase, "epoch": epoch, "train": training, "validation": validation,
+                      "selection": args.selection, "selection_score": metric}
+            if is_best:
+                best_record = {**metadata, **record}
+                torch.save({**best_record, "state_dict": model.state_dict()}, out / "pending.pt")
                 os.replace(out / "pending.pt", best)
-                (out / "summary.json").write_text(
-                    json.dumps({**metadata, **record}, ensure_ascii=False, indent=2), encoding="utf-8")
                 best_score = score
-    print(f"Best validation accuracy: {best_score[0]:.2%} | {best}")
+            status = "early_stopped" if early_stopped else "complete" if completed else "running"
+            summary = dict(best_record, run_status=status, last_phase=phase, last_epoch=epoch,
+                           completed=completed, early_stopped=early_stopped)
+            (out / "pending.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(out / "pending.json", out / "summary.json")
+            with (out / "metrics.jsonl").open("a", encoding="utf-8") as log:
+                print(json.dumps(dict(record, is_best=is_best, epochs_without_improvement=stale,
+                                      early_stopped=early_stopped, completed=completed)), file=log)
+            print(f"train={training['accuracy']:.2%} val={validation['accuracy']:.2%} val_loss={validation['loss']:.4f} "
+                  f"macro_f1={validation['macro_f1']:.4f} normal_false_alarm={validation['normal_false_alarm']:.2%} "
+                  f"selection={args.selection} is_best={is_best} stale={stale} status={status}", flush=True)
+            if early_stopped:
+                break
+    print(f"Best validation {args.selection}: {best_score[0]:.2%} | {best}", flush=True)
 
 
 def main():
@@ -131,9 +168,17 @@ def main():
     parser.add_argument("--val-per-class", type=int)
     parser.add_argument("--epochs", type=int, default=5, help="Epochs with frozen backbone")
     parser.add_argument("--fine-tune-epochs", type=int, default=0)
+    parser.add_argument("--selection", choices=("accuracy", "macro_f1"), default="accuracy",
+                        help="Validation metric for best.pt, breaking ties with lower validation loss")
+    parser.add_argument("--patience", type=int, default=0,
+                        help="Stop fine-tuning after N epochs without metric improvement (0 disables)")
+    parser.add_argument("--class-weight", choices=("none", "sqrt"), default="none",
+                        help="Use square-root inverse class frequencies for training loss only")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--output", type=Path, help="New run directory; defaults to runs/distraction/<time>")
     args = parser.parse_args()
+    if args.patience < 0:
+        parser.error("patience must be nonnegative")
     if args.epochs < 1 or args.batch_size < 1 or args.fine_tune_epochs < 0:
         parser.error("epochs and batch-size must be positive, fine-tune-epochs must be nonnegative")
     try:

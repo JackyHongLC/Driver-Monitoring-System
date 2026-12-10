@@ -41,6 +41,28 @@ $sample = "$env:LOCALAPPDATA\DriverMonitoring\datasets\sam-small.zip"
 
 只取 28 位 Tester 的 side_RGB，按身分切成 22 位訓練、6 位驗證。每類在有該動作的駕駛間平均分配名額，以固定種子抽取每人的一段檔案。Val 資料夾保留。相鄰影格相似，分數僅用於小規模選模。轉換檔含 `profile.txt`，依原始動作順序輸出 sam0 至 sam9，依序為正常駕駛、喝水、左手講電話、右手講電話、左手傳訊息、右手傳訊息、整理頭髮、調整眼鏡、伸手到後座、低頭。推論時依權重內的標籤表解析，部署時將 summary.json 的 codes 和 labels 隨對應 ONNX 保存。
 
+### SAM-DD 側拍全量訓練
+
+沿用上節的資料授權、十類標籤與駕駛人分割。`--full` 納入全部 28 位 Tester 的 `side_RGB`，排除正面影格，保留 Val 供日後獨立評估。請使用下方選好的 `$python`。已有完整轉換檔時跳過第一個 Python 命令。全量模式不要加每類上限或 `--archive-order`。
+
+```powershell
+$env:TORCH_HOME = Join-Path (Get-Location) 'runs\torch-cache'
+$full = 'datasets/SAM-DD/sam-tester-side-full.zip'
+& $python -m training.prepare_sam_dd 'datasets/SAM-DD/SAM-DD(RGB).zip' $full --full
+$split = 'e7904b3fbf0defa329100885c1181b079024a81b1b5a8f054badca454357db23'
+& $python -m training.train_distraction --data $full --profile sam_dd --seed 58 --expect-split $split --check-only
+```
+
+本次訓練組有 22 位駕駛、28,560 張，驗證組有 6 位駕駛、8,279 張。檢查未發現同一位駕駛或內容完全相同的影像檔跨組。分割雜湊包含轉換後的 JPEG，本次使用 Pillow 10.3.0。若驗證失敗，先核對原始 ZIP、轉換模式、Pillow 與 JPEG 編碼版本。下列命令會啟動一輪新實驗，已有程序時請勿重跑。
+
+```powershell
+& $python -u -m training.train_distraction --data $full --profile sam_dd --seed 58 --expect-split $split --batch-size 64 --epochs 5 --fine-tune-epochs 30 --selection macro_f1 --patience 6 --class-weight sqrt
+```
+
+正常駕駛占訓練組 17,005 張，最少的調整眼鏡只有 617 張。`sqrt` 依訓練組各類張數計算權重，公式為「平均類別張數除以該類張數，再開平方根」。驗證保留原始分布且損失不加權。分類層先跑 5 輪，再載入最佳權重微調全網路，最多 30 輪。微調期間連續 6 輪未超過本階段最高驗證 macro F1 就早停。兩階段共用一份 `best.pt`，macro F1 相同時選驗證損失較低者。
+
+`summary.json` 的 `phase`、`epoch` 和 `validation` 對應最佳模型，`last_phase` 與 `last_epoch` 對應最近完成的一輪。`run_status` 會記錄 `running`、`early_stopped` 或 `complete`。若程序中斷，摘要可能仍顯示 `running`，請對照程序與日誌。重測時把下方的 `$sample` 設為 `$full`。這組驗證分數用於選模，獨立測試仍須另做。
+
 ## 本機執行
 
 以下 PowerShell 指令從專案根目錄執行。已建立專題環境時，每次開啟 PowerShell 只需要先設定這個變數。
@@ -93,7 +115,7 @@ $expected = Read-Host "貼上原電腦的分割 SHA-256"
 
 首次會下載 ImageNet 預訓練權重。預設凍結特徵層，以 AdamW、學習率 0.001 訓練分類層。進度顯示 `encoding` 時會先將每張圖片的特徵計算一次並暫存在記憶體，後續各輪重用這些特徵。若要比較微調效果，在同一訓練指令加上 `--fine-tune-epochs 2`，第二階段會載入第一階段最佳權重，重新讀取影像並以 0.00001 微調全網路。顯示記憶體不足時可把批次降至 4。
 
-每次訓練建立獨立的 `runs/distraction/日期-時間/`。其中 `metrics.jsonl` 逐輪記錄 loss、accuracy 與混淆矩陣（列為真值、欄為預測）。`best.pt` 保留驗證準確率最高的權重，平手時選驗證損失較低者。核對各類召回率和 c0 誤報，尤其注意訓練與驗證的落差。
+每次訓練預設建立獨立的 `runs/distraction/日期-時間/`。其中 `metrics.jsonl` 逐輪記錄 loss、accuracy、macro F1 與混淆矩陣（列為真值、欄為預測）。`best.pt` 預設依驗證準確率選模，可用 `--selection macro_f1` 改為依各類 F1 的平均值選模，平手時選驗證損失較低者。核對各類召回率和正常駕駛誤報，尤其注意訓練與驗證的落差。
 
 #### 換機後重測最佳權重
 
