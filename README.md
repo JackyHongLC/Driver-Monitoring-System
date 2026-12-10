@@ -28,7 +28,7 @@
 python -m src.ui.warnings --output results/dual-warning.html
 ```
 
-連按兩次「下一次警示」。第 2.5 秒正面閉眼觸發，第 3 秒兩路同時觸發。拖到第 5 秒可看見正面無法判讀，第 6.5 秒側面沒有樣本。色帶按筆數排列，播放依時間戳推進。輸出檔已存在時請換檔名。
+連按兩次「下一次警示」。第 2.5 秒正面閉眼觸發，第 3 秒側面分心也觸發，畫面顯示「右手傳訊息（c1）82.0%」。這是合成分數。拖到第 5 秒可看見正面無法判讀，第 6.5 秒側面沒有樣本，動作和分數會清空。色帶按筆數排列，播放依時間戳推進。輸出檔已存在時請換檔名。
 
 網頁預設靜音。按「提示音關閉」切換為開啟，再按「重播」。範例在第 2.5 秒和第 3 秒各提示一次。暫停、拖曳及手動跳轉不發聲。瀏覽器不支援音訊時仍可看畫面。舊版 HTML 請用原本的預警 JSONL 重新產生。
 
@@ -106,7 +106,15 @@ python -m src.warning.replay results/monitor.jsonl --eye-ms 1000 --distraction-m
 python -m src.ui.warnings results/warnings.jsonl --output results/review.html
 ```
 
-開啟 `results/review.html` 核對兩路觸發與解除。頁面中的「本機回放」表示讀取指定的預警檔，資料來源與模型版本仍需另行確認。
+開啟 `results/review.html` 核對兩路觸發與解除。`warnings.jsonl` 和雙鏡頭試跑的 `live.jsonl` 只保留預警結果，無法還原當時的動作。
+
+若要對照側面動作、信心分數和預警門檻，直接讀取雙路觀測檔即可。頁面標示「本機回放」時，請另行確認資料來源和模型版本。
+
+```sh
+python -m src.ui.warnings --monitor results/monitor.jsonl --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/actions.html
+```
+
+「本幀動作」取自當筆側面分類。低於 `--min-score` 時仍顯示候選動作並標記「低信心」，該路顯示「無法判讀」並中斷計時。缺少樣本或分類無效時清空動作。每份觀測檔只可使用一種類別表，例如 State Farm 的 `c1` 是右手傳訊息，SAM-DD 的 `sam1` 是喝水。
 
 每列的 `closed_eye` 和 `distraction` 分別使用正面和側面的時間戳。各路只累積連續觀測，間隔超過 `--max-gap-ms` 就重新計時。正面只看達標的眼睛框，側面將同一類別表中所有非正常駕駛動作合併計時。下方的哈欠計次可獨立執行。
 

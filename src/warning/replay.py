@@ -146,11 +146,11 @@ def write_rows(rows, output):
         raise
 
 
-def add_thresholds(parser):
-    parser.add_argument("--eye-ms", type=int, required=True)
-    parser.add_argument("--distraction-ms", type=int, required=True)
-    parser.add_argument("--max-gap-ms", type=int, required=True)
-    parser.add_argument("--min-score", type=float, required=True)
+def add_thresholds(parser, *, required=True):
+    parser.add_argument("--eye-ms", type=int, required=required)
+    parser.add_argument("--distraction-ms", type=int, required=required)
+    parser.add_argument("--max-gap-ms", type=int, required=required)
+    parser.add_argument("--min-score", type=float, required=required)
 
 
 def main():

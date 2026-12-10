@@ -1,14 +1,18 @@
-"""Build a standalone playback page from warning JSONL or a synthetic drive."""
+"""Build a standalone playback page from warnings, dual observations or a synthetic drive."""
 import argparse
 import json
+from itertools import tee
 from pathlib import Path
 
 from ..distraction.demo import observations
 from ..warning.onsets import WarningOnsets
-from ..warning.replay import preview
+from ..warning.replay import add_thresholds, preview
 
 
-def example_rows():
+EXAMPLE_THRESHOLDS = dict(eye_ms=1000, distraction_ms=2000, max_gap_ms=750, min_score=.7)
+
+
+def example_observations():
     """Exercise the actual warning timers, including simultaneous and missing observations."""
     normal, distracted, missing = observations(None)
     rows = []
@@ -21,7 +25,11 @@ def example_rows():
         rows.append(dict(timestamp_ms=time, skew_ms=None if time == 6500 else 0,
                          fatigue=dict(timestamp_ms=time, valid=True, detections=boxes),
                          distraction=dict(action, timestamp_ms=time)))
-    return list(preview(rows, eye_ms=1000, distraction_ms=2000, max_gap_ms=750, min_score=.7))
+    return rows
+
+
+def example_rows():
+    return list(preview(example_observations(), **EXAMPLE_THRESHOLDS))
 
 
 def milliseconds(value):
@@ -69,12 +77,10 @@ def validated(rows):
         raise ValueError("沒有可播放的預警紀錄")
 
 
-def render(source, output):
-    rows = example_rows() if source is None else observations(source)
-    clean = list(validated(rows))
+def _write_page(clean, output, *, example, **details):
     tracker = WarningOnsets()
     starts = [i for i, row in enumerate(clean) if tracker.update(row)]
-    data = dict(example=source is None, rows=clean, starts=starts)
+    data = dict(example=example, rows=clean, starts=starts, **details)
     template = Path(__file__).with_name("warnings.html").read_text(encoding="utf-8")
     payload = json.dumps(data, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -82,13 +88,43 @@ def render(source, output):
         stream.write(template.replace("/* WARNING_DATA */", payload))
 
 
+def render_monitor(source, output, *, eye_ms, distraction_ms, max_gap_ms, min_score):
+    thresholds = dict(eye_ms=eye_ms, distraction_ms=distraction_ms, max_gap_ms=max_gap_ms, min_score=min_score)
+    # Consume both iterators in lockstep. Only keep the current action after preview validates it.
+    inputs, originals = tee(example_observations() if source is None else observations(source))
+    warnings = validated(preview(inputs, **thresholds))
+    clean, actions = [], []
+    for warning, record in zip(warnings, originals, strict=True):
+        side = record["distraction"]
+        clean.append(warning)
+        actions.append({key: side[key] for key in ("class_id", "label", "confidence")} if side["valid"] else None)
+    _write_page(clean, output, example=source is None, actions=actions, thresholds=thresholds)
+
+
+def render(source, output):
+    if source is None:
+        render_monitor(None, output, **EXAMPLE_THRESHOLDS)
+    else:
+        _write_page(list(validated(observations(source))), output, example=False)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", nargs="?", type=Path, help="Warning JSONL. Omit for a synthetic example.")
+    parser.add_argument("--monitor", type=Path, help="Dual observation JSONL. Requires all four thresholds.")
+    add_thresholds(parser, required=False)
     parser.add_argument("--output", type=Path, required=True, help="New local HTML file")
     args = parser.parse_args()
+    thresholds = {key: getattr(args, key) for key in EXAMPLE_THRESHOLDS}
     try:
-        render(args.source, args.output)
+        if args.monitor is not None:
+            if args.source is not None or None in thresholds.values():
+                parser.error("--monitor 須單獨使用並指定 --eye-ms、--distraction-ms、--max-gap-ms、--min-score")
+            render_monitor(args.monitor, args.output, **thresholds)
+        else:
+            if any(value is not None for value in thresholds.values()):
+                parser.error("指定預警門檻時須提供 --monitor")
+            render(args.source, args.output)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(args.output)

@@ -26,6 +26,9 @@
   .duration { text-align:right; color:#4c6474; font-size:14px }
   .elapsed { display:block; color:#152f42; font-size:22px; font-weight:650; overflow-wrap:anywhere }
   .stamp { overflow-wrap:anywhere }
+  #action { margin-top:10px; padding-top:8px; border-top:1px solid #dbe4e9; font-weight:650; overflow-wrap:anywhere }
+  #action.low { color:#935300 }
+  #thresholds { margin-top:5px; overflow-wrap:anywhere }
   [data-state="clear"] { --signal:#21877c; --ink:#09675e }
   [data-state="pending"] { --signal:#dc920d; --ink:#935300 }
   [data-state="warning"] { --signal:#d43840; --ink:#b11827 }
@@ -60,6 +63,7 @@
     .elapsed { font-size:19px }
     .line { gap:6px }
     .stamp,.hint,header p,footer { font-size:14px }
+    #action { font-size:15px; margin-top:6px; padding-top:6px }
     nav { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; padding-top:12px }
     button,#play { min-width:0; padding:7px 2px; font-size:15px }
     #jump,#sound { grid-column:span 2 }
@@ -74,6 +78,7 @@
   <header>
     <div class="line"><h1>雙視角預警回放</h1><span id="source"></span></div>
     <p>正面與側面分開計時，每筆只顯示當下的觀測結果。</p>
+    <p id="thresholds" hidden></p>
   </header>
   <section class="channels" aria-label="兩路預警狀態">
     <article id="closed_eye">
@@ -91,6 +96,7 @@
       </div>
       <div class="line readout"><p class="state" aria-live="polite"></p><p class="duration">持續時間<span class="elapsed"></span></p></div>
       <p class="hint"></p>
+      <p id="action" hidden></p>
     </article>
   </section>
   <section class="player" aria-label="回放控制">
@@ -117,7 +123,7 @@
 <script id="data" type="application/json">/* WARNING_DATA */</script>
 <script>
 const get = id => document.getElementById(id)
-const {example, rows, starts} = JSON.parse(get('data').textContent)
+const {example, rows, starts, actions, thresholds} = JSON.parse(get('data').textContent)
 const states = {
   clear: ['未觸發', '此路計時已歸零。'],
   pending: ['正在累積', '持續時間尚未達到此路門檻。'],
@@ -127,6 +133,15 @@ const states = {
 }
 const stateOf = sample => sample === null ? 'missing' : sample.state
 const ms = value => value == null ? '—' : value + ' ms'
+const percent = value => (value * 100).toFixed(1) + '%'
+const hasActions = Array.isArray(actions) && thresholds != null
+if (hasActions) {
+  get('action').hidden = false
+  get('thresholds').hidden = false
+  get('thresholds').textContent = '警示門檻　閉眼 ' + ms(thresholds.eye_ms) +
+    ' · 分心 ' + ms(thresholds.distraction_ms) + ' · 取樣間隔上限 ' + ms(thresholds.max_gap_ms) +
+    ' · 最低信心 ' + percent(thresholds.min_score) + '。分心計時可跨不同動作累積。'
+}
 get('source').textContent = example ? '合成展示' : '本機回放'
 get('source').classList.toggle('example', example)
 const colors = {}
@@ -226,6 +241,14 @@ function show(i) {
     card.querySelector('.hint').textContent = states[state][1]
     card.querySelector('.stamp').textContent = '取樣 ' + ms(sample?.timestamp_ms)
     card.querySelector('.elapsed').textContent = ms(sample?.elapsed_ms)
+  }
+  if (hasActions) {
+    const action = row.distraction === null ? null : actions[i]
+    const low = action != null && action.confidence < thresholds.min_score
+    get('action').classList.toggle('low', low)
+    get('action').textContent = action
+      ? '本幀動作　' + action.label + '（' + action.class_id + '）' + percent(action.confidence) + (low ? ' · 低信心' : '')
+      : row.distraction === null ? '本幀動作　無側面樣本' : '本幀動作　無有效分類'
   }
   get('time').textContent = ms(row.timestamp_ms)
   get('position').textContent = '第 ' + (i + 1) + ' / ' + rows.length + ' 筆'
