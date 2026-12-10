@@ -10,8 +10,9 @@ import onnxruntime as ort
 import torch
 from PIL import Image
 
-from .deployment import LOGIT_TOLERANCE, sha256, verify
+from .deployment import LOGIT_TOLERANCE, sha256
 from .model import PREPROCESS, load_model
+from .onnx_runtime import load_session, run_logits
 
 
 def compare_logits(reference, exported, codes):
@@ -38,10 +39,7 @@ def compare(checkpoint, onnx_path, images, bundle=None):
     if not paths:
         raise ValueError("找不到 JPG、JPEG 或 PNG 測試影像")
     model = load_model(checkpoint)
-    spec = verify(onnx_path, model.profile)
-    session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
-    if session.get_modelmeta().custom_metadata_map.get("distraction.profile") != model.profile:
-        raise ValueError("ONNX 內嵌的類別表與權重不符，請核對或重新匯出")
+    session, spec = load_session(onnx_path, model.profile)
 
     if bundle is not None:
         bundle.mkdir(parents=True, exist_ok=False)
@@ -55,7 +53,7 @@ def compare(checkpoint, onnx_path, images, bundle=None):
             raise ValueError(f"影像無法解碼：{path}") from error
         tensor = sample.numpy()
         reference = model(sample).numpy()
-        exported = session.run([spec["output"]["name"]], {spec["input"]["name"]: tensor})[0]
+        exported = run_logits(session, spec, tensor)
         row = compare_logits(reference, exported, model.codes)
         payload = tensor.astype("<f4", copy=False).tobytes()
         if bundle is not None:

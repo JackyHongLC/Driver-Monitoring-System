@@ -28,7 +28,7 @@
 | 雙視角回放 `src/monitor.py` | [整合提案](README.md#雙視角錄影回放整合提案)可免權重檢查兩路錄影時間，再配對推論 | 用同時段實拍片確認同步、遮擋和時間漂移 |
 | 雙鏡頭 [取像](src/cameras.py) 與 [推論](src/live.py) | [試跑提案](README.md#雙鏡頭推論試跑提案)可另存雙路觀測，供動作回放、重算預警與哈欠計次 | 實機確認鏡頭位置、時間差、斷線處理與寫檔對取樣間隔的影響 |
 | 疲勞偵測 `src/fatigue/` | 本分支新增單幀轉接提案，原疲勞分支未變動 | 與疲勞模組確認 YOLOv8 睜眼、閉眼、哈欠的類別對照與輸出格式 |
-| 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可[離線展示](docs/distraction.md#課程展示)單幀範例或錄影回放結果 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
+| 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，單張、錄影與雙鏡頭試跑可選 [PyTorch 或 ONNX Runtime CPU](docs/distraction.md#用錄影測試分心分類) | 用實拍影片比對兩種推論的分類、低信心及預警時間 |
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可讀雙路 JSONL，分開計算閉眼與分心持續時間 | 用同步實拍資料校準並確認解除規則 |
 | 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | [離線計次提案](README.md#從正面觀測試算哈欠次數提案)支援獨立輸出與雙路回放，未接入警示音 | 與疲勞模組核對實拍遮擋及分隔條件 |
 | 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)支援提示音，可在回放對照正面哈欠候選、側面分類與預警 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
@@ -235,3 +235,9 @@
 - 執行 `python -S -m src.ui.warnings --output results/warning-yawns.html` 看合成展示。錄影觀測檔或 `a934592` 的試跑觀測檔可依 [README](README.md#從正面觀測試算哈欠次數提案) 選用哈欠計次。只看預警檔時隱藏計次。未更動疲勞分支 `ddbda15`、試跑程式或獨立計次檔格式。
 - Windows、Python 3.11，137 項免訓練測試通過。可用 `python -S -m unittest discover -s tests -p "test_monitor_ui.py"` 重跑 11 項。另以 18 筆合成觀測核對，17 筆正面結果與獨立計次逐筆相同，1 筆只有側面。離線靜音 Chrome 在桌機及手機尺寸驗證計次、缺幀、舊檔及提示音觸發。
 - 合成案例在第 1、3 秒計入候選，預警起點仍為第 2.5、3 秒。未判定整體疲勞，未測實體鏡頭或 Jetson。下一步以同步實拍核對連續哈欠、說話及遮嘴，確認分隔規則與計次門檻。
+
+### 2026-12-10｜側面 ONNX 接入錄影與雙鏡頭｜feature/distraction｜整合提案
+
+- [換機操作](docs/distraction.md#用錄影測試分心分類)使用同名 `.onnx` 和 `.onnx.json`。沿用 `e59c566` 的分心輸出和預警格式，雙路命令可改用 `--distraction weights/best.onnx`。模型與清單驗證失敗會在開鏡前停止。疲勞分支 `ddbda15` 的正面範例未更動。
+- Windows、Python 3.11、PyTorch 2.12.0 CPU、ONNX Runtime 1.28.0，144 項免訓練測試通過。以 `python -m unittest discover -s tests -p "test_onnx_runtime.py"` 和 `python -m unittest discover -s tests -p "test_replay.py"` 重測。含兩種類別表、模型介面不符、非有限輸出、缺幀與同段合成影片逐幀比對。既有 TorchScript 匯出器在此環境提示未來將停用，本次匯出成功。
+- 另用隨機初始化並調整分類偏置的 MobileNetV3、模擬正面偵測與雙路合成影格驗證。8 次取樣共用一次 ONNX 載入，7 筆有效側面分類，9 行預警離線重算一致。未測正式準確率、實體鏡頭、專案指定套件版本或 Jetson。下一步以相同實拍錄影與配對權重比對分類、分數及預警時間，再做板端驗證。

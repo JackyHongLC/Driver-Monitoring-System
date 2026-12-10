@@ -10,7 +10,8 @@ import cv2
 import numpy as np
 import torch
 
-from src.distraction.model import PROFILES, build_model
+from src.distraction.__main__ import export_onnx
+from src.distraction.model import PROFILES, build_model, load_model
 from src.distraction.demo import observations, prepare
 from src.distraction.replay import main, replay
 
@@ -129,3 +130,19 @@ class ReplayTest(unittest.TestCase):
         mixed = [next(observations(None)), rows[1]]
         with self.assertRaisesRegex(ValueError, "類別表"):
             prepare(mixed, example=False)
+
+        # Run the exported classifier on the very same decoded video, without the checkpoint.
+        exported = checkpoint.with_suffix(".onnx")
+        export_onnx(load_model(checkpoint), torch.zeros(1, 3, 224, 224), exported)
+        result = self.output.with_name("onnx.jsonl")
+        args = ["replay", str(exported), str(self.video), "--output", str(result)]
+        with patch("sys.argv", args), redirect_stdout(io.StringIO()) as log, patch("torch.load") as load:
+            main()
+        load.assert_not_called()
+        self.assertEqual(json.loads(log.getvalue()), summary)
+        for actual, expected in zip(observations(result), rows, strict=True):
+            for key in ("timestamp_ms", "valid", "class_id", "label"):
+                self.assertEqual(actual[key], expected[key])
+            self.assertEqual(tuple(actual["probabilities"]), codes)
+            np.testing.assert_allclose(list(actual["probabilities"].values()),
+                                       list(expected["probabilities"].values()), rtol=1e-5, atol=1e-6)

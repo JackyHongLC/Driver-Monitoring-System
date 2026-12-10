@@ -246,6 +246,16 @@ python3 -m src.distraction.benchmark_engine results/orin-run-01/model.engine res
 & $python -m src.distraction.replay weights/best.pt results/drive.mp4 --output results/drive.jsonl
 ```
 
+在另一台電腦可使用第 5 節的 `best.onnx` 和 `best.onnx.json`，無須攜帶側面模型的原始 `.pt`。先用 `deployment` 核對預期類別表，State Farm 請改用 `--profile state_farm`。接著可選單張或整段側面錄影。
+
+```powershell
+& $python -m src.distraction.deployment weights/best.onnx --profile sam_dd
+& $python -m src.distraction weights/best.onnx results/frame.jpg
+& $python -m src.distraction.replay weights/best.onnx results/drive.mp4 --output results/drive-onnx.jsonl
+```
+
+推論前會自動核對 SHA-256、清單與模型內嵌類別表、輸入輸出名稱、形狀及型別。請使用可信來源的成對檔案。每次執行只建立一次 ONNX Runtime CPU 工作階段，與 `.pt` 共用影像前處理和 softmax，因此仍需安裝 PyTorch 與 torchvision。雙路錄影及雙鏡頭試跑也可指定 `--distraction weights/best.onnx`。這條路徑不使用 TensorRT。
+
 每行都是下節的單幀輸出，可逐行用 `json.loads(line)` 交給預警或介面。程式結束時會列出類別表、時間來源、有效與無效幀數、額外中斷標記數。請保存摘要和執行參數，確認執行成功後再使用檔案。重跑請換輸出檔名。
 
 | 情況 | 處理方式 |

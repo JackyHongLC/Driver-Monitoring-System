@@ -14,12 +14,14 @@ def load_predictors(fatigue, distraction):
     """Load local weights once for either live acquisition or playback."""
     if not fatigue.is_file() or not distraction.is_file() or fatigue.samefile(distraction):
         raise ValueError("請指定兩份不同且可信的本機權重")
-    from ultralytics import YOLO
-    from .distraction.model import load_model, predict_frame
+    from .distraction.model import load_inference_model, predict_frame
     from .fatigue.adapter import predict_frame as predict_face
 
+    side_model = load_inference_model(distraction)
+    from ultralytics import YOLO
+
     return (partial(predict_face, YOLO(str(fatigue.resolve()))),
-            partial(predict_frame, load_model(distraction)))
+            partial(predict_frame, side_model))
 
 
 def observe(front, side, fatigue, distraction):
@@ -117,8 +119,9 @@ def replay(front, side, output=None, distraction=None, fatigue=None, *, toleranc
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("front", "side", "fatigue", "distraction", "output"):
+    for name in ("front", "side", "fatigue", "output"):
         parser.add_argument("--" + name, type=Path, required=name in ("front", "side"))
+    parser.add_argument("--distraction", type=Path, help="Side-view checkpoint or ONNX with .onnx.json manifest")
     parser.add_argument("--check-sync", action="store_true", help="Check video timing without models or output")
     parser.add_argument("--tolerance-ms", type=int, required=True, help="Maximum allowed difference in ms")
     parser.add_argument("--side-offset-ms", type=int, default=0, help="Positive if the side recording starts later")

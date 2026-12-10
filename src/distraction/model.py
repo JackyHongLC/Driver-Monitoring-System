@@ -9,6 +9,7 @@ from torchvision import transforms
 from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
 
 from .deployment import CODES, LABELS, MEAN, PROFILES, SIZE, STD
+from .onnx_runtime import load_session, run_logits
 
 # Preserve both sides of the frame. Flipping would swap left/right action classes.
 PREPROCESS = transforms.Compose([
@@ -41,6 +42,25 @@ def model_from_checkpoint(checkpoint, device="cpu"):
     return model.to(device).eval()
 
 
+class OnnxClassifier:
+    """One verified CPU session per recording or trial."""
+
+    def __init__(self, path):
+        self.session, self.spec = load_session(path)
+        self.profile = self.spec["profile"]
+        self.codes, self.labels = PROFILES[self.profile]
+
+    def __call__(self, batch):
+        return torch.from_numpy(run_logits(self.session, self.spec, batch.numpy()))
+
+
+def load_inference_model(path: Path):
+    """Select the exported graph only for inference. Keep checkpoint loading separate."""
+    if path.suffix.lower() == ".onnx":
+        return OnnxClassifier(path)
+    return load_model(path)
+
+
 @torch.inference_mode()
 def predict_frame(model, frame_bgr: np.ndarray | None, timestamp_ms: int):
     """Take an OpenCV uint8 BGR frame. Missing frames do not count as safe driving."""
@@ -51,7 +71,9 @@ def predict_frame(model, frame_bgr: np.ndarray | None, timestamp_ms: int):
     if frame_bgr.ndim != 3 or frame_bgr.shape[2] != 3 or frame_bgr.dtype != np.uint8:
         raise ValueError("輸入須為 H × W × 3 的 uint8 BGR 畫面。")
     image = Image.fromarray(frame_bgr[:, :, ::-1].copy())
-    batch = PREPROCESS(image).unsqueeze(0).to(next(model.parameters()).device)
+    batch = PREPROCESS(image).unsqueeze(0)
+    if not isinstance(model, OnnxClassifier):
+        batch = batch.to(next(model.parameters()).device)
     probs = model(batch).softmax(dim=1)[0].tolist()
     index = int(np.argmax(probs))
     codes = getattr(model, "codes", CODES)

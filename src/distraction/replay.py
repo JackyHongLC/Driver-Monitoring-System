@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 
 from src.video import frames as video_frames
-from .model import load_model, predict_frame
+from .model import load_inference_model, predict_frame
 
 
 def _write_rows(model, capture, stream, fps, max_gap_ms):
@@ -61,14 +61,14 @@ def replay(model, video, output, *, fps=None, max_gap_ms=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("checkpoint", type=Path)
+    parser.add_argument("model", type=Path, help="PyTorch checkpoint or ONNX file with its .onnx.json manifest")
     parser.add_argument("video", type=Path)
     parser.add_argument("--output", required=True, type=Path, help="New local JSONL file")
     parser.add_argument("--fps", type=float, help="Override timestamps for known constant-rate video")
     parser.add_argument("--max-gap-ms", type=int, help="Mark observations unavailable after this gap")
     args = parser.parse_args()
     try:
-        model = load_model(args.checkpoint)
+        model = load_inference_model(args.model)
         summary = replay(model, args.video, args.output, fps=args.fps, max_gap_ms=args.max_gap_ms)
     except (OSError, ValueError, cv2.error) as error:
         parser.error(str(error))
