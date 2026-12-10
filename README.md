@@ -8,15 +8,37 @@
 
 | 想修改的功能 | 從哪裡開始 | 交給下一個模組的內容 |
 | --- | --- | --- |
-| 對齊正面與側面錄影 | [讀取影格](src/video.py) · [雙路回放](src/monitor.py) | 正面給疲勞、側面給分心，按時間配對。即時攝影機待整合 |
+| 檢查雙鏡頭與對齊錄影 | [雙鏡頭取像](src/cameras.py) · [讀取影格](src/video.py) · [雙路回放](src/monitor.py) | 正面給疲勞、側面給分心。錄影可配對推論，實機可先檢查取像 |
 | 正面眼嘴偵測 | [單幀轉接提案](src/fatigue/adapter.py) · [疲勞分支原範例](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/src/webcam_test.py) | YOLOv8 眼嘴框、類別與分數，格式待確認 |
 | 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [訓練](training/train_distraction.py) · [換機重測](training/evaluate_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
-| 閉眼與分心預警 | [離線計時提案](src/warning/replay.py) | 各路的時間、狀態與持續毫秒數，待接介面 |
-| 畫面、聲音、事件紀錄 | `src/ui/` 待實作 | 顯示辨識與警示結果，保存事件時間和原因 |
+| 閉眼與分心預警 | [離線計時提案](src/warning/replay.py) | 各路的時間、狀態與持續毫秒數，交給回放介面 |
+| 預警回放介面 | [讀取預警資料](src/ui/warnings.py) · [畫面與操作](src/ui/warnings.html) | 逐筆或跳至警示，支援離線展示。即時顯示及聲音待實作 |
 | 分心模型部署 | [匯出](src/distraction/__main__.py) · [多張比對](src/distraction/compare.py) · [換機核對](src/distraction/deployment.py) | ONNX、同名 JSON 清單與本機比對報告。Jetson Orin Nano 的 TensorRT FP16 推論待實測 |
 | [Jetson 部署步驟](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | [環境檢查](src/distraction/jetson.py) · [建置引擎](src/distraction/build_engine.py) · [比對分數](src/distraction/compare_engine.py) · [量測效能](src/distraction/benchmark_engine.py) | 核對分類與分數，再量測引擎延遲和 FPS。實機待測 |
 
 兩個模型看不同角度。正面要看清眼睛與嘴巴，側面要能辨識手部與上半身動作。兩路各自推論，再把時間相近的結果交給預警模組。單一視角只驗證對應功能，避免用另一側的影像補缺幀。
+
+## 先看雙路預警展示
+
+在專案根目錄執行下列命令，用瀏覽器開啟 `results/dual-warning.html`。只需 Python 標準函式庫。合成展示會跑過預警計時邏輯，無須模型與攝影機。
+
+```sh
+python -m src.ui.warnings --output results/dual-warning.html
+```
+
+連按兩次「下一次警示」。第 2.5 秒正面閉眼觸發，第 3 秒兩路同時觸發。拖到第 5 秒可看見正面無法判讀，第 6.5 秒側面沒有樣本。色帶按筆數排列，播放依時間戳推進。輸出檔已存在時請換檔名。
+
+## 接上雙鏡頭後先檢查取像
+
+在已安裝 OpenCV 和 NumPy 的電腦執行。以下假設正面為裝置 0、側面為裝置 1，請先對照實際位置並關閉占用鏡頭的程式。
+
+```sh
+python -m src.cameras --front 0 --side 1 --samples 60 --tolerance-ms 20
+```
+
+這會開啟兩支攝影機，取樣後釋放，不儲存畫面或載入模型。`both_readable` 是雙路可讀次數，`within_tolerance` 和 `over_tolerance` 分別統計時間差在上限內與超出上限的次數。回傳 0 只代表至少一組符合，1 表示沒有符合的組合，2 表示參數或裝置錯誤。請同時檢查比例與最大差值。
+
+這裡量的是主機完成兩次 `grab()` 的時間差，無法證明鏡頭同步曝光。實際動作仍要看同時段錄影。此工具獨立執行，尚未串接即時推論。
 
 ## 雙視角錄影回放（整合提案）
 
@@ -46,7 +68,10 @@ python -m src.monitor --front results/front.mp4 --side results/side.mp4 --fatigu
 
 ```sh
 python -m src.warning.replay results/monitor.jsonl --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/warnings.jsonl
+python -m src.ui.warnings results/warnings.jsonl --output results/review.html
 ```
+
+開啟 `results/review.html` 核對兩路觸發與解除。頁面中的「本機回放」表示讀取指定的預警檔，資料來源與模型版本仍需另行確認。
 
 每列的 `closed_eye` 和 `distraction` 分別使用正面和側面的時間戳。各路只累積連續觀測，間隔超過 `--max-gap-ms` 就重新計時。正面只看達標的眼睛框，側面將同一類別表中所有非正常駕駛動作合併計時。此版不判斷哈欠頻率或整體疲勞。
 
@@ -59,7 +84,7 @@ python -m src.warning.replay results/monitor.jsonl --eye-ms 1000 --distraction-m
 
 沒有錄影也可用 `python -m unittest discover -s tests -p "test_warning.py"` 重播合成案例。
 
-## 沒有攝影機或權重也能開始
+## 單獨展示分心分類
 
 在專案根目錄執行下列命令，用瀏覽器開啟產生的 `results/example.html`。只需要 Python 標準函式庫。
 

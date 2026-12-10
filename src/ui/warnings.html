@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>雙視角預警回放</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; color:#152f42; background:#eef3f5; font:17px/1.5 system-ui,"Microsoft JhengHei",sans-serif; font-variant-numeric:tabular-nums }
+  main { max-width:1100px; margin:auto; padding:clamp(18px,4vw,44px) }
+  h1,h2,p { margin:0 }
+  .line,nav,.legend { display:flex; align-items:center; flex-wrap:wrap; gap:12px }
+  .line { justify-content:space-between }
+  h1 { font-size:clamp(26px,4vw,38px); letter-spacing:.03em }
+  #source { border-radius:6px; background:#143b50; color:white; font-weight:700; padding:6px 14px }
+  #source.example { color:#693e00; background:#ffe4a5; border:1px solid #e4be69 }
+  header p,footer,.stamp,.hint,.legend { color:#4c6474; font-size:15px }
+  .channels { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:22px 0 16px }
+  article,.player { background:white; border:1px solid #d2dfe4; border-radius:18px; padding:clamp(18px,3vw,28px) }
+  article { border-top:6px solid var(--signal); min-width:0 }
+  h2 { display:flex; align-items:center; gap:10px; font-size:21px }
+  svg { width:27px; height:27px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+  .state { font-size:clamp(30px,4vw,46px); font-weight:750; color:var(--ink); line-height:1.25 }
+  .readout { margin:20px 0 12px; gap:8px }
+  .duration { text-align:right; color:#4c6474; font-size:14px }
+  .elapsed { display:block; color:#152f42; font-size:22px; font-weight:650; overflow-wrap:anywhere }
+  .stamp { overflow-wrap:anywhere }
+  [data-state="clear"] { --signal:#21877c; --ink:#09675e }
+  [data-state="pending"] { --signal:#dc920d; --ink:#935300 }
+  [data-state="warning"] { --signal:#d43840; --ink:#b11827 }
+  article[data-state="warning"] { background:#fff4f3; border-color:#d43840 }
+  [data-state="unknown"] { --signal:#706698; --ink:#5a4d87 }
+  [data-state="missing"] { --signal:#c6d1d8; --ink:#526675 }
+  #time { font-size:clamp(24px,3vw,32px); font-weight:750 }
+  #position { color:#4c6474 }
+  .tracks { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 12px; align-items:center; margin:16px 0 4px; font-size:14px }
+  .bands { position:relative; display:grid; gap:7px; grid-row:1/3; grid-column:2 }
+  canvas { width:100%; height:19px; border-radius:4px; image-rendering:pixelated }
+  #cursor { position:absolute; inset:-4px auto -4px 0; width:3px; background:#102b40; box-shadow:0 0 0 2px white; border-radius:4px; transform:translateX(-50%) }
+  #seek { grid-column:2; width:100%; margin:0; height:32px; cursor:pointer; accent-color:#174d6a }
+  .legend { gap:5px 18px; font-size:14px; margin-bottom:18px }
+  .legend span::before { content:""; display:inline-block; width:11px; height:11px; margin-right:6px; border-radius:3px; background:var(--signal) }
+  nav { border-top:1px solid #dbe4e9; padding-top:18px; gap:9px }
+  button,select { color:inherit; background:white; border:1px solid #b5c7d1; padding:8px 16px; border-radius:9px; font:inherit; font-weight:600; min-height:46px; cursor:pointer }
+  button:hover:not(:disabled),select:hover { border-color:#174d6a; background:#edf5fa }
+  #play { background:#174d6a; color:white; border-color:#174d6a; min-width:100px }
+  #play:hover:not(:disabled) { background:#10384e }
+  button:disabled { opacity:.45; cursor:default }
+  :focus-visible { outline:3px solid #be6800; outline-offset:3px }
+  nav label { margin-left:auto; color:#4c6474; font-size:15px }
+  select { padding:7px; color:#152f42 }
+  footer { margin-top:16px }
+  @media (max-width:760px) {
+    .channels { grid-template-columns:1fr; gap:12px; margin:14px 0 12px }
+    article,.player { padding:15px }
+    h2 { font-size:18px }
+    .readout { margin:10px 0 4px }
+    .elapsed { font-size:19px }
+    .line { gap:6px }
+    .stamp,.hint,header p,footer { font-size:14px }
+    nav { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; padding-top:12px }
+    button,#play { min-width:0; padding:7px 2px; font-size:15px }
+    #jump { grid-column:span 2 }
+    nav label { grid-column:span 2; text-align:right }
+    select { min-height:38px }
+    .legend { margin-bottom:12px; gap:4px 12px }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="line"><h1>雙視角預警回放</h1><span id="source"></span></div>
+    <p>正面與側面分開計時，每筆只顯示當下的觀測結果。</p>
+  </header>
+  <section class="channels" aria-label="兩路預警狀態">
+    <article id="closed_eye">
+      <div class="line">
+        <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg>正面・閉眼</h2>
+        <span class="stamp"></span>
+      </div>
+      <div class="line readout"><p class="state" aria-live="polite"></p><p class="duration">持續時間<span class="elapsed"></span></p></div>
+      <p class="hint"></p>
+    </article>
+    <article id="distraction">
+      <div class="line">
+        <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 21v-4a8 8 0 1 1 13-7l2 4h-3v3q0 2-2 2h-3v2"/><path d="M14 10h1"/></svg>側面・分心</h2>
+        <span class="stamp"></span>
+      </div>
+      <div class="line readout"><p class="state" aria-live="polite"></p><p class="duration">持續時間<span class="elapsed"></span></p></div>
+      <p class="hint"></p>
+    </article>
+  </section>
+  <section class="player" aria-label="回放控制">
+    <div class="line"><output id="time"></output><output id="position"></output></div>
+    <div class="tracks">
+      <span>正面</span><span>側面</span>
+      <div class="bands" aria-hidden="true">
+        <canvas id="frontTrack" height="1"></canvas><canvas id="sideTrack" height="1"></canvas>
+        <div id="cursor"></div>
+      </div>
+      <input id="seek" type="range" min="0" step="1" value="0" aria-label="逐筆檢視">
+    </div>
+    <div class="legend" id="legend"></div>
+    <nav aria-label="播放控制">
+      <button id="prev">上一筆</button><button id="play">播放</button>
+      <button id="next">下一筆</button><button id="restart">重播</button>
+      <button id="jump">下一次警示</button>
+      <label>播放速度 <select id="speed"><option value=".25">0.25 倍</option><option value=".5">0.5 倍</option><option value="1" selected>原速</option><option value="2">2 倍</option></select></label>
+    </nav>
+  </section>
+  <footer>色帶按筆數排列，密集時優先顯示警示。播放依紀錄時間推進。兩路未觸發也無法據此判定整體駕駛安全。</footer>
+</main>
+<script id="data" type="application/json">/* WARNING_DATA */</script>
+<script>
+const get = id => document.getElementById(id)
+const {example, rows} = JSON.parse(get('data').textContent)
+const states = {
+  clear: ['未觸發', '此路計時已歸零。'],
+  pending: ['正在累積', '持續時間尚未達到此路門檻。'],
+  warning: ['觸發警示', '持續時間已達此路門檻。'],
+  unknown: ['無法判讀', '本次觀測不足，此路計時中斷。'],
+  missing: ['本筆無樣本', '此路沒有新觀測，無法判定警示是否解除。']
+}
+const stateOf = sample => sample === null ? 'missing' : sample.state
+const ms = value => value == null ? '—' : value + ' ms'
+get('source').textContent = example ? '合成展示' : '本機回放'
+get('source').classList.toggle('example', example)
+const colors = {}
+for (const [key, [title]] of Object.entries(states)) {
+  const item = document.createElement('span')
+  item.dataset.state = key
+  item.textContent = title
+  get('legend').append(item)
+  colors[key] = getComputedStyle(item).getPropertyValue('--signal').trim()
+}
+
+const priority = ['clear', 'pending', 'missing', 'unknown', 'warning']
+function drawTrack(id, channel) {
+  const canvas = get(id)
+  canvas.width = Math.min(rows.length, Math.max(1, canvas.clientWidth))
+  const ctx = canvas.getContext('2d')
+  const bins = new Uint8Array(canvas.width)
+  for (let i = 0; i < rows.length; i++) {
+    const x = Math.floor(i * canvas.width / rows.length)
+    bins[x] = Math.max(bins[x], priority.indexOf(stateOf(rows[i][channel])))
+  }
+  for (let x = 0; x < bins.length; x++) {
+    ctx.fillStyle = colors[priority[bins[x]]]
+    ctx.fillRect(x, 0, 1, 1)
+  }
+}
+new ResizeObserver(() => {
+  drawTrack('frontTrack', 'closed_eye')
+  drawTrack('sideTrack', 'distraction')
+}).observe(document.querySelector('.bands'))
+
+// A placeholder from a different frame rate cannot end an ongoing warning.
+const starts = []
+const active = {closed_eye:false, distraction:false}
+rows.forEach((row, i) => {
+  for (const key of ['closed_eye', 'distraction']) {
+    if (row[key] === null) continue
+    const warning = row[key].state === 'warning'
+    if (warning && !active[key] && starts.at(-1) !== i) starts.push(i)
+    active[key] = warning
+  }
+})
+
+const last = rows.length - 1
+let index = 0
+let timer = null
+get('seek').max = last
+function show(i) {
+  index = i
+  const row = rows[i]
+  for (const key of ['closed_eye', 'distraction']) {
+    const card = get(key)
+    const sample = row[key]
+    const state = stateOf(sample)
+    card.dataset.state = state
+    card.querySelector('.state').textContent = states[state][0]
+    card.querySelector('.hint').textContent = states[state][1]
+    card.querySelector('.stamp').textContent = '取樣 ' + ms(sample?.timestamp_ms)
+    card.querySelector('.elapsed').textContent = ms(sample?.elapsed_ms)
+  }
+  get('time').textContent = ms(row.timestamp_ms)
+  get('position').textContent = '第 ' + (i + 1) + ' / ' + rows.length + ' 筆'
+  get('seek').value = i
+  get('seek').setAttribute('aria-valuetext', get('position').textContent + '，' + row.timestamp_ms + ' 毫秒')
+  get('cursor').style.left = (i + .5) / rows.length * 100 + '%'
+  get('prev').disabled = i === 0
+  get('next').disabled = i === last
+  get('jump').disabled = !starts.length || i >= starts.at(-1)
+}
+
+function pause() {
+  clearTimeout(timer)
+  timer = null
+  get('play').textContent = '播放'
+}
+function seek(i) {
+  pause()
+  show(i)
+}
+function play() {
+  if (index === last) show(0)
+  const start = performance.now()
+  const origin = rows[index].timestamp_ms
+  const speed = Number(get('speed').value)
+  get('play').textContent = '暫停'
+  function schedule() {
+    if (index === last) return pause()
+    const due = start + (rows[index + 1].timestamp_ms - origin) / speed
+    const wait = Math.max(0, due - performance.now())
+    timer = setTimeout(() => {
+      show(index + 1)
+      schedule()
+    }, wait)
+  }
+  schedule()
+}
+get('seek').oninput = event => seek(Number(event.target.value))
+get('prev').onclick = () => seek(index - 1)
+get('next').onclick = () => seek(index + 1)
+get('jump').onclick = () => seek(starts.find(i => i > index))
+get('play').onclick = () => timer === null ? play() : pause()
+get('restart').onclick = () => { seek(0); play() }
+get('speed').onchange = () => { if (timer !== null) { pause(); play() } }
+for (const key of ['play', 'restart', 'seek', 'speed']) get(key).disabled = last === 0
+show(0)
+</script>
+</body>
+</html>

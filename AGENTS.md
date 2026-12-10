@@ -26,10 +26,11 @@
 | 模組與路徑 | 目前進度 | 下一步或依賴 |
 | --- | --- | --- |
 | 雙視角回放 `src/monitor.py` | [整合提案](README.md#雙視角錄影回放整合提案)可免權重檢查兩路錄影時間，再配對推論 | 用同時段實拍片確認同步、遮擋和時間漂移 |
+| 雙鏡頭取像 [src/cameras.py](src/cameras.py) | 可檢查兩路可讀比例與主機取圖時間差，僅通過模擬測試 | 實機確認鏡頭編號、位置、同步與斷線處理 |
 | 疲勞偵測 `src/fatigue/` | 本分支新增單幀轉接提案，原疲勞分支未變動 | 與疲勞模組確認 YOLOv8 睜眼、閉眼、哈欠的類別對照與輸出格式 |
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可[離線展示](docs/distraction.md#課程展示)單幀範例或錄影回放結果 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
-| 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可讀雙路 JSONL，分開計算閉眼與分心持續時間 | 與介面確認中斷、同時預警及解除顯示，再用實拍資料校準 |
-| 監測介面 `src/ui/` | 已建目錄 | 確認預警狀態、顯示文字及解除方式 |
+| 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可讀雙路 JSONL，分開計算閉眼與分心持續時間 | 用同步實拍資料校準並確認解除規則 |
+| 監測介面 [src/ui/warnings.py](src/ui/warnings.py) | [雙路離線回放](README.md#先看雙路預警展示)串接預警檔，支援跳至警示與合成展示 | 待確認即時顯示與聲音規則 |
 | 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已固定 [SAM-DD 選樣順序](docs/distraction.md#sam-dd-側拍研究樣本)，可[換機重測最佳權重](docs/distraction.md#換機後重測最佳權重)及[量測板端效能](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 待正式資料驗證、實機建置與量測 |
 
 ## 跨模組約定
@@ -177,3 +178,10 @@
 - Windows CPU 跑過 73 項免訓練測試。用 `python -m unittest discover -s tests -p "test_warning.py"` 可重跑新增 7 項。合成資料分別在 200 與 300 毫秒觸發閉眼與分心，並測過解除、異步取樣、低信心、缺幀、長間隔、混用類別表及錯誤檔案。這些數值只供測試。
 - 交給介面的兩欄為 `closed_eye`、`distraction`。通道為 `null` 表示該筆沒有該路樣本，`unknown` 表示無法判讀。未配對且兩邊都無效時，原格式無法回推哪一路讀取失敗，兩路都標為未知。單一閉眼框也可能被計時，尚未驗證遮擋與誤報。
 - 下一步用兩段同步實拍片校準分數、持續時間及恢復規則，並接上介面。尚未實作哈欠計次，未測即時攝影機及 Jetson。
+
+### 2026-12-10｜預警介面與雙鏡頭取像檢查｜feature/distraction｜整合提案
+
+- 在專案根目錄執行 `python -m src.ui.warnings --output results/dual-warning.html`。內建展示透過 `3509e84` 的預警邏輯產生 17 筆合成資料。傳入預警 JSONL 可換成自己的回放，原本的分心和預警格式均不變。
+- Windows CPU 免訓練測試 84 項通過，含 7 項模擬鏡頭與 4 項介面測試。可用 `python -m unittest discover -s tests -p "test_cameras.py"` 和 `python -S -m unittest discover -s tests -p "test_warning_ui.py"` 分別重跑。
+- 用兩段各 3 幀的合成影片與隨機權重 YOLOv8n、MobileNetV3 跑完推論、計時與 HTML 產生，保留 2 筆雙路和 2 筆單路紀錄。離線 Chrome 在 1366×800 和 390×844 視窗檢查播放、暫停、跳至警示、缺樣本和無法判讀。未驗證實拍準確度。
+- 實機待依 [雙鏡頭檢查](README.md#接上雙鏡頭後先檢查取像)核對裝置與取圖時間。疲勞分支 `ddbda15` 的獨立範例會開啟裝置 0，請避免同時占用。尚未開啟實體鏡頭、串接即時推論或測試 Jetson。
