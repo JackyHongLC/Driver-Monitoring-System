@@ -8,15 +8,29 @@
 
 | 想修改的功能 | 從哪裡開始 | 交給下一個模組的內容 |
 | --- | --- | --- |
-| 讀取攝影機或影片 | 共用主迴圈待整合 | 同一張原圖與拍攝時間，讓兩個模型各自做前處理 |
-| 眼嘴偵測 | [疲勞分支的攝影機範例](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/src/webcam_test.py)，規劃放在 `src/fatigue/` | YOLOv8 眼嘴框、類別與分數，單幀回傳格式待確認 |
+| 對齊正面與側面錄影 | [讀取影格](src/video.py) · [雙路回放](src/monitor.py) | 正面給疲勞、側面給分心，按時間配對。即時攝影機待整合 |
+| 正面眼嘴偵測 | [單幀轉接提案](src/fatigue/adapter.py) · [疲勞分支原範例](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/src/webcam_test.py) | YOLOv8 眼嘴框、類別與分數，格式待確認 |
 | 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [訓練](training/train_distraction.py) · [換機重測](training/evaluate_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
 | 觸發或解除警示 | `src/warning/` 待實作 | 根據持續時間判斷狀態、原因及事件起訖 |
 | 畫面、聲音、事件紀錄 | `src/ui/` 待實作 | 顯示辨識與警示結果，保存事件時間和原因 |
 | 分心模型部署 | [匯出](src/distraction/__main__.py) · [多張比對](src/distraction/compare.py) · [換機核對](src/distraction/deployment.py) | ONNX、同名 JSON 清單與本機比對報告。Jetson Orin Nano 的 TensorRT FP16 推論待實測 |
 | [Jetson 部署步驟](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | [環境檢查](src/distraction/jetson.py) · [建置引擎](src/distraction/build_engine.py) · [比對分數](src/distraction/compare_engine.py) · [量測效能](src/distraction/benchmark_engine.py) | 核對分類與分數，再量測引擎延遲和 FPS。實機待測 |
 
-設計上由主迴圈讀取一次影像。模型描述單幀看到的行為，預警模組決定何時警示，介面依判斷結果顯示。調整眨眼容許時間時，只需改預警規則。調整警示文字時，只需改介面。
+兩個模型看不同角度。正面要看清眼睛與嘴巴，側面要能辨識手部與上半身動作。兩路各自推論，再把時間相近的結果交給預警模組。單一視角只驗證對應功能，避免用另一側的影像補缺幀。
+
+## 雙視角錄影回放（整合提案）
+
+準備同一位駕駛、同一時段的兩段授權錄影，以及各自可信的本機權重。執行環境需含分心模組套件與 `ultralytics`。單獨執行分心模組無須安裝 YOLO。以下假設兩路起點相同，時間差上限 20 毫秒僅供示範。
+
+```sh
+python -m src.monitor --front results/front.mp4 --side results/side.mp4 --fatigue weights/fatigue.pt --distraction weights/distraction.pt --tolerance-ms 20 --output results/monitor.jsonl
+```
+
+1. **先校時**。找兩路都拍到的同一事件。若拍手出現在正面第 1,200 毫秒、側面第 1,000 毫秒，加入 `--side-offset-ms 200`。側面較早開始則填負數。固定幀率影片若時間戳不可用，可各自指定 `--front-fps` 和 `--side-fps`。長錄影請在尾端再次檢查是否漂移。
+2. **核對配對**。程式按順序比較兩路最早尚未使用的影格，在上限內就配對，否則只輸出較早的一路。每幀最多使用一次。摘要的 `paired` 是時間配對筆數，`both_valid` 是配對且兩張都讀取成功的筆數。若後者為零，命令回傳 1，請檢查錄影和校時。
+3. **判讀資料**。每行以較早的校正時間作為 `timestamp_ms`，`skew_ms` 是側面減正面的毫秒差，未配對時為 `null`。`fatigue` 和 `distraction` 各自保留校正時間。缺少的一路用該行時間標記 `valid=false` 並清空結果。正面有效但無眼嘴框時 `detections=[]`，無法據此判定清醒。分心單路展示請繼續使用原本的回放命令。
+
+本工具只處理錄影，尚未決定警示門檻。若只有一台攝影機，需另用該角度的標註資料驗證兩個模型，再決定是否可共用。
 
 ## 沒有攝影機或權重也能開始
 

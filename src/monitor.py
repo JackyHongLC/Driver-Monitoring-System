@@ -1,0 +1,102 @@
+"""Pair front-view fatigue and side-view distraction observations from two recordings."""
+import argparse
+from contextlib import ExitStack
+from functools import partial
+import json
+from pathlib import Path
+
+import cv2
+
+from .video import frames
+
+
+def pairs(front, side, tolerance_ms):
+    """Pair the earliest available timestamps once, preserving unmatched observations."""
+    a, b = next(front, None), next(side, None)
+    while a is not None or b is not None:
+        if b is None or (a is not None and a[0] + tolerance_ms < b[0]):
+            yield a, None
+            a = next(front, None)
+        elif a is None or b[0] + tolerance_ms < a[0]:
+            yield None, b
+            b = next(side, None)
+        else:
+            yield a, b
+            a, b = next(front, None), next(side, None)
+
+
+def replay(front, side, output, distraction, fatigue, *, tolerance_ms,
+           front_fps=None, side_fps=None, side_offset_ms=0):
+    if type(tolerance_ms) is not int or tolerance_ms < 0 or type(side_offset_ms) is not int:
+        raise ValueError("時間差上限須為非負整數，起始偏移須為整數毫秒")
+    if not front.is_file() or not side.is_file() or front.samefile(side):
+        raise ValueError("請指定兩個不同的正面與側面錄影檔")
+    if output.exists():
+        raise FileExistsError(output)
+    summary = dict(paired=0, both_valid=0, front_only=0, side_only=0, front_invalid=0, side_invalid=0,
+                   tolerance_ms=tolerance_ms, side_offset_ms=side_offset_ms,
+                   front_fps=front_fps, side_fps=side_fps)
+    with ExitStack() as stack:
+        def recording(path, fps, offset):
+            capture = cv2.VideoCapture(str(path))
+            stack.callback(capture.release)
+            if not capture.isOpened():
+                raise ValueError(f"無法開啟錄影 {path.name}")
+            return ((time + offset, frame) for time, frame in frames(capture, fps))
+
+        # Both clocks start at the earlier recording's origin.
+        front_rows = recording(front, front_fps, max(0, -side_offset_ms))
+        side_rows = recording(side, side_fps, max(0, side_offset_ms))
+        output.parent.mkdir(parents=True, exist_ok=True)
+        stream = output.open("x", encoding="utf-8")
+        try:
+            with stream:
+                for a, b in pairs(front_rows, side_rows, tolerance_ms):
+                    time = min(item[0] for item in (a, b) if item is not None)
+                    skew = b[0] - a[0] if a and b else None
+                    summary["paired" if a and b else "front_only" if a else "side_only"] += 1
+                    ft, face = a if a else (time, None)
+                    st, body = b if b else (time, None)
+                    summary["front_invalid"] += face is None
+                    summary["side_invalid"] += body is None
+                    summary["both_valid"] += face is not None and body is not None
+                    row = {"timestamp_ms": time, "skew_ms": skew,
+                           "fatigue": fatigue(face, ft), "distraction": distraction(body, st)}
+                    print(json.dumps(row, ensure_ascii=False, allow_nan=False), file=stream)
+                if summary["paired"] + summary["front_only"] + summary["side_only"] == 0:
+                    raise ValueError("兩路皆無影格")
+        except BaseException:
+            output.unlink(missing_ok=True)
+            raise
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("front", "side", "fatigue", "distraction", "output"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--tolerance-ms", type=int, required=True, help="Maximum allowed difference in ms")
+    parser.add_argument("--side-offset-ms", type=int, default=0, help="Positive if the side recording starts later")
+    parser.add_argument("--front-fps", type=float)
+    parser.add_argument("--side-fps", type=float)
+    args = parser.parse_args()
+    if not all(p.is_file() for p in (args.front, args.side, args.fatigue, args.distraction)):
+        parser.error("請提供兩路本機錄影及兩份可信的本機權重")
+    try:
+        from ultralytics import YOLO
+        from .distraction.model import load_model, predict_frame
+        from .fatigue.adapter import predict_frame as predict_face
+
+        summary = replay(args.front, args.side, args.output,
+                         partial(predict_frame, load_model(args.distraction)),
+                         partial(predict_face, YOLO(str(args.fatigue.resolve()))),
+                         tolerance_ms=args.tolerance_ms, side_offset_ms=args.side_offset_ms,
+                         front_fps=args.front_fps, side_fps=args.side_fps)
+    except (ImportError, OSError, ValueError, RuntimeError, cv2.error) as error:
+        parser.error(str(error))
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["both_valid"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

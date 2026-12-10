@@ -6,6 +6,7 @@ from pathlib import Path
 
 import cv2
 
+from src.video import frames as video_frames
 from .model import load_model, predict_frame
 
 
@@ -14,20 +15,12 @@ def _write_rows(model, capture, stream, fps, max_gap_ms):
     expected = round(count) if math.isfinite(count) and count >= 1 else None
     frames = valid = markers = 0
     previous = None
-    while capture.grab():
-        ok, frame = capture.retrieve()
-        time_ms = capture.get(cv2.CAP_PROP_POS_MSEC) if fps is None else frames * 1000 / fps
-        if not math.isfinite(time_ms) or time_ms < 0:
-            raise ValueError(f"第 {frames + 1} 幀時間無效")
-        timestamp = round(time_ms)
-        if previous is not None:
-            if timestamp <= previous:
-                raise ValueError(f"第 {frames + 1} 幀時間未遞增，固定幀率影片可指定 --fps")
-            if max_gap_ms is not None and timestamp - previous > max_gap_ms:
-                missing = predict_frame(model, None, previous + max_gap_ms)
-                print(json.dumps(missing), file=stream)
-                markers += 1
-        row = predict_frame(model, frame if ok else None, timestamp)
+    for timestamp, frame in video_frames(capture, fps):
+        if previous is not None and max_gap_ms is not None and timestamp - previous > max_gap_ms:
+            missing = predict_frame(model, None, previous + max_gap_ms)
+            print(json.dumps(missing), file=stream)
+            markers += 1
+        row = predict_frame(model, frame, timestamp)
         print(json.dumps(row, ensure_ascii=False, allow_nan=False), file=stream)
         previous = timestamp
         frames += 1
@@ -35,8 +28,6 @@ def _write_rows(model, capture, stream, fps, max_gap_ms):
 
     if not valid:
         raise ValueError("影片沒有可辨識的影格")
-    if expected is not None and frames < expected:
-        raise ValueError(f"只讀到 {frames} 幀，少於影片宣告的 {expected} 幀")
     return {"time_source": "video_ms" if fps is None else "fixed_fps", "fps_override": fps,
             "reported_frames": expected, "frames": frames, "valid_frames": valid,
             "invalid_frames": frames - valid, "max_gap_ms": max_gap_ms, "gap_markers": markers}

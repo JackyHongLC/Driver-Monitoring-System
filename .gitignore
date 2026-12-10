@@ -37,6 +37,7 @@
 !.env.example
 kaggle.json
 local_data.yaml
+/Ultralytics/
 .venv/
 venv/
 __pycache__/
