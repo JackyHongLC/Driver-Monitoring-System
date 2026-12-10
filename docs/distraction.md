@@ -31,8 +31,13 @@ git rev-parse HEAD
 ```powershell
 $sample = "$env:LOCALAPPDATA\DriverMonitoring\datasets\sam-small.zip"
 & $python -m training.prepare_sam_dd "D:\data\SAM-DD(RGB).zip" $sample
+& $python -m training.train_distraction --data $sample --profile sam_dd --seed 58 --train-per-class 200 --val-per-class 50 --check-only
 & $python -m training.train_distraction --data $sample --profile sam_dd --seed 58 --train-per-class 200 --val-per-class 50 --epochs 5 --fine-tune-epochs 2 --batch-size 8
 ```
+
+新版先按影格檔名中的數字排序，再抽取連續檔案。即使 ZIP 內的排列順序改變，選樣也相同。請先看檢查結果，預期訓練 2,000 張、驗證 500 張，換機時再核對分割雜湊。若同一組有重複路徑、影格不足或解碼失敗，請檢查來源。程式不會覆蓋已存在的轉換檔。
+
+**重測舊權重時**，優先使用原本的轉換檔。若要重建舊版樣本，請用當時的原始 ZIP，在準備命令最後加上 `--archive-order`，並另選新輸出檔名。這個模式沿用原 ZIP 順序，重新打包後可能選到不同影格。
 
 只取 28 位 Tester 的 side_RGB，按身分切成 22 位訓練、6 位驗證。每類在有該動作的駕駛間平均分配名額，以固定種子抽取每人的一段檔案。Val 資料夾保留。相鄰影格相似，分數僅用於小規模選模。轉換檔含 `profile.txt`，依原始動作順序輸出 sam0 至 sam9，依序為正常駕駛、喝水、左手講電話、右手講電話、左手傳訊息、右手傳訊息、整理頭髮、調整眼鏡、伸手到後座、低頭。推論時依權重內的標籤表解析，部署時將 summary.json 的 codes 和 labels 隨對應 ONNX 保存。
 

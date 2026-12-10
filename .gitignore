@@ -36,6 +36,7 @@
 .env.*
 !.env.example
 kaggle.json
+local_data.yaml
 .venv/
 venv/
 __pycache__/

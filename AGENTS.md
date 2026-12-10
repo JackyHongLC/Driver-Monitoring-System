@@ -29,7 +29,7 @@
 | 分心分類 `src/distraction/` | 已做 SAM-DD 側拍小樣本跨駕駛驗證，可[離線展示](docs/distraction.md#課程展示)單幀範例或錄影回放結果 | 用實拍影片測試，與預警確認低信心和中斷時間設定 |
 | 預警 `src/warning/` | 已建目錄 | 與兩個辨識模組確認時間、缺失值與事件定義 |
 | 監測介面 `src/ui/` | 已建目錄 | 確認預警狀態、顯示文字及解除方式 |
-| 訓練與部署 `training/`、`configs/`、`src/distraction/` | 可[換機重測最佳權重](docs/distraction.md#換機後重測最佳權重)，已有小樣本 GPU 訓練紀錄、ONNX 比對及[板端量測步驟](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 待正式資料驗證、實機建置與量測 |
+| 訓練與部署 `training/`、`configs/`、`src/distraction/` | 已固定 [SAM-DD 選樣順序](docs/distraction.md#sam-dd-側拍研究樣本)，可[換機重測最佳權重](docs/distraction.md#換機後重測最佳權重)及[量測板端效能](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | 待正式資料驗證、實機建置與量測 |
 
 ## 跨模組約定
 
@@ -150,3 +150,10 @@
 - 執行 `python -m training.evaluate_distraction weights/best.pt --data 原資料路徑 --report results/validation.json`。沿用訓練指標與分類表，分別回報資料分割和混淆矩陣是否一致。單幀輸出維持相容。
 - Windows CPU、Python 3.11 執行 `python -m unittest discover -s tests -v`，48 項通過。另以合成影像訓練一輪，重新封裝 ZIP 後從另一個程序重測，分割雜湊和混淆矩陣相同。已測舊權重缺少雜湊、矩陣差異和不符資料會停止或提示。
 - 尚缺正式權重、對應授權資料和第二台電腦的實測結果。接手時依[重測說明](docs/distraction.md#換機後重測最佳權重)核對後再做 ONNX 比對。
+
+### 2026-12-10｜SAM-DD 選樣與訓練驗證｜feature/distraction｜可供交接
+
+- `python -m training.prepare_sam_dd` 預設依檔名數字排序。重測舊模型優先沿用原轉換檔，必要時用原始 ZIP 加 `--archive-order`。既有訓練輸入及單幀輸出格式不變。
+- Windows CPU、Python 3.11 執行 `python -m unittest discover -s tests -v`，52 項通過。兩份正反順序的合成 ZIP 轉換後分割雜湊相同，訓練 22 組共 2,000 張，驗證 6 組共 500 張。
+- 另外用 50 張合成色塊、隨機初始化模型，分類層與微調各跑一輪，重測分割雜湊和混淆矩陣一致。正式資料和 Jetson 未測。下一步用已授權的原始資料核對選樣與驗證指標。
+- 疲勞分支 `ddbda15` 的訓練程式會寫入 `local_data.yaml`，本分支已忽略新產生的同名檔案。該分支歷史中的本機設定、權重和影像仍需在整合前處理。
