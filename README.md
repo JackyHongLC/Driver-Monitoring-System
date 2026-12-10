@@ -150,6 +150,18 @@ python -m src.ui.warnings --monitor results/monitor.jsonl --eye-ms 1000 --distra
 
 沒有錄影也可用 `python -m unittest discover -s tests -p "test_warning.py"` 重播合成案例。
 
+### 回查分心持續時間與警示起點
+
+要確認低頭誤判有沒有持續到觸發警示，可用同一組門檻分析 `monitor.jsonl` 或 `live-monitor.jsonl`，再按側面時間回看錄影。以下門檻僅供試跑。
+
+```sh
+python -m src.warning.episodes results/monitor.jsonl --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/episodes.json
+```
+
+報告保留門檻、觸發段數 `warning_count` 和所有分心候選段 `episodes`。若整份檔案都沒有達到信心門檻的有效側面取樣，程式會報錯。每段的 `start_ms` 到 `last_ms` 是首次至末次達標取樣，`duration_ms` 只計這段時間。動作切換記在 `actions`，沿用同一個計時器。`warning_ms` 是首次觸發的側面影格時間，未觸發時為 `null`。
+
+`end_reason` 區分正常駕駛（`clear`）、低信心（`low_confidence`）、讀取無效（`unreadable`）和錄影結束（`end_of_stream`）。若下一個側面樣本 `next_sample_ms` 與上一筆相隔過久，優先標記 `gap`。只有正面取樣的列不影響側面計時。請對照原片確認是否誤報，單張圖片無法判斷持續時間。
+
 ## 從正面觀測試算哈欠次數（提案）
 
 使用錄影回放的 `monitor.jsonl`，或把下方輸入換成雙鏡頭試跑另存的 `results/live-monitor.jsonl`。預警檔 `warnings.jsonl` 和 `live.jsonl` 沒有眼嘴框。以下數值只示範操作，尚未用實拍校準。
