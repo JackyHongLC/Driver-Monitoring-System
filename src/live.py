@@ -3,15 +3,52 @@ import argparse
 import json
 from pathlib import Path
 import sys
+from time import perf_counter_ns
 
 import cv2
+import numpy as np
 
 from .cameras import check_sampling, open_pair, read_pair
 from .monitor import load_predictors, observe
 from .warning.replay import add_thresholds, preview, validate_thresholds
 
 
-def observations(front, side, *, samples, tolerance_ms, fatigue, distraction):
+def cadence(times, readable, max_gap_ms):
+    """Measure successive grab attempts, including failures, on one camera clock."""
+    intervals = [b - a for a, b in zip(times, times[1:])]
+    return dict(readable=readable, max_interval_ms=max(intervals, default=None),
+                p95_interval_ms=float(np.percentile(intervals, 95)) if intervals else None,
+                over_gap=sum(gap > max_gap_ms for gap in intervals))
+
+
+class TrialTiming:
+    """Collect timestamps and counts only. One sample may produce two warning rows."""
+
+    def __init__(self):
+        self.front = []
+        self.side = []
+        self.front_readable = self.side_readable = self.both_valid = self.over_tolerance = 0
+
+    def record(self, ft, st, front_ok, side_ok, paired):
+        self.front.append(ft)
+        self.side.append(st)
+        self.front_readable += front_ok
+        self.side_readable += side_ok
+        self.both_valid += paired and front_ok and side_ok
+        self.over_tolerance += not paired
+
+    def summary(self, rows, elapsed_ns, tolerance_ms, max_gap_ms):
+        count = len(self.front)
+        return dict(samples=count, both_valid=self.both_valid, rows=rows,
+                    tolerance_ms=tolerance_ms, over_tolerance=self.over_tolerance,
+                    max_gap_ms=max_gap_ms, elapsed_ms=elapsed_ns / 1e6,
+                    attempts_per_second=count * 1e9 / elapsed_ns if elapsed_ns else None,
+                    valid_pairs_per_second=self.both_valid * 1e9 / elapsed_ns if elapsed_ns else None,
+                    front=cadence(self.front, self.front_readable, max_gap_ms),
+                    side=cadence(self.side, self.side_readable, max_gap_ms))
+
+
+def observations(front, side, *, samples, tolerance_ms, fatigue, distraction, timing=None):
     """Use host grab times relative to the first front grab. Never reuse a frame."""
     check_sampling(samples, tolerance_ms)
     previous = -1
@@ -23,7 +60,10 @@ def observations(front, side, *, samples, tolerance_ms, fatigue, distraction):
         if index == 0:
             origin = ft
         a, b = (ft - origin, face), (st - origin, body)
-        if st - ft <= tolerance_ms:
+        paired = st - ft <= tolerance_ms
+        if timing is not None:
+            timing.record(ft, st, face is not None, body is not None, paired)
+        if paired:
             yield observe(a, b, fatigue, distraction)
         else:
             yield observe(a, None, fatigue, distraction)
@@ -50,20 +90,17 @@ def main():
         stream = args.output.open("x", encoding="utf-8")
         try:
             with stream, open_pair(args.front, args.side) as (front, side):
-                summary = dict(samples=args.samples, both_valid=0, rows=0)
-
-                def capture():
-                    for row in observations(front, side, samples=args.samples, tolerance_ms=args.tolerance_ms,
-                                            fatigue=fatigue, distraction=distraction):
-                        if row["fatigue"]["valid"] and row["distraction"]["valid"]:
-                            summary["both_valid"] += 1
-                        yield row
-
-                for warning in preview(capture(), **thresholds):
+                timing = TrialTiming()
+                capture = observations(front, side, samples=args.samples, tolerance_ms=args.tolerance_ms,
+                                       fatigue=fatigue, distraction=distraction, timing=timing)
+                rows = 0
+                start = perf_counter_ns()
+                for warning in preview(capture, **thresholds):
                     line = json.dumps(warning, allow_nan=False)
                     print(line, file=stream, flush=True)
                     print(line, flush=True)
-                    summary["rows"] += 1
+                    rows += 1
+                summary = timing.summary(rows, perf_counter_ns() - start, args.tolerance_ms, args.max_gap_ms)
         except BaseException:
             args.output.unlink(missing_ok=True)
             raise

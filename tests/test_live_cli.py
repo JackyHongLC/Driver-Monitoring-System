@@ -62,8 +62,66 @@ class LiveCLITest(unittest.TestCase):
         argv = ["live"]
         for key, value in args.items():
             argv.extend(["--" + key.replace("_", "-"), str(value)])
-        with patch("sys.argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        self.stderr = io.StringIO()
+        with patch("sys.argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(self.stderr):
             return live.main()
+
+    def test_summary_uses_each_clock_once_per_attempt_even_when_split(self):
+        self.read.side_effect = [((9000, self.face), (9010, self.body)),
+                                 ((9150, self.face), (9180, self.body)),
+                                 ((9300, None), (9310, self.body)),
+                                 ((9450, self.face), (9450, self.body))]
+        self.assertEqual(self.cli(samples=4), 0)
+        summary = json.loads(self.stderr.getvalue().splitlines()[-1])
+        self.assertEqual(summary["samples"], 4)
+        self.assertEqual(summary["both_valid"], 2)
+        self.assertEqual(summary["rows"], 5)
+        self.assertEqual(summary["over_tolerance"], 1)
+        self.assertEqual(summary["max_gap_ms"], 150)
+        # Front intervals are all exactly 150 ms, including the failed attempt.
+        front, side = summary["front"], summary["side"]
+        self.assertEqual((front["readable"], front["max_interval_ms"], front["over_gap"]), (3, 150, 0))
+        self.assertAlmostEqual(front["p95_interval_ms"], 150)
+        # Side intervals are 170, 130 and 140 ms. Ignore the split row's placeholder.
+        self.assertEqual((side["readable"], side["max_interval_ms"], side["over_gap"]), (4, 170, 1))
+        self.assertAlmostEqual(side["p95_interval_ms"], 167)
+
+    def test_summary_counts_late_failed_attempt_and_custom_gap_limit(self):
+        self.read.side_effect = [((9000, self.face), (9001, self.body)),
+                                 ((9101, self.face), (9121, None)),
+                                 ((9201, self.face), (9205, self.body))]
+        self.assertEqual(self.cli(max_gap_ms=100), 0)
+        summary = json.loads(self.stderr.getvalue().splitlines()[-1])
+        self.assertEqual(summary["over_tolerance"], 1)
+        self.assertEqual(summary["rows"], 4)
+        self.assertEqual(summary["max_gap_ms"], 100)
+        self.assertEqual(summary["front"]["over_gap"], 1)
+        self.assertEqual(summary["side"]["readable"], 2)
+        self.assertEqual(summary["side"]["over_gap"], 1)
+        self.assertEqual(summary["side"]["max_interval_ms"], 120)
+        self.assertAlmostEqual(summary["side"]["p95_interval_ms"], 118.2)
+
+    def test_single_attempt_has_no_intervals(self):
+        self.assertEqual(self.cli(samples=1), 0)
+        summary = json.loads(self.stderr.getvalue().splitlines()[-1])
+        self.assertEqual(summary["samples"], 1)
+        self.assertEqual(summary["over_tolerance"], 0)
+        for view in ("front", "side"):
+            self.assertEqual(summary[view]["readable"], 1)
+            self.assertEqual(summary[view]["over_gap"], 0)
+            self.assertIsNone(summary[view]["max_interval_ms"])
+            self.assertIsNone(summary[view]["p95_interval_ms"])
+
+    def test_rates_count_attempts_and_valid_pairs_instead_of_output_rows(self):
+        self.read.side_effect = [((9000, self.face), (9001, self.body)),
+                                 ((9100, self.face), (9111, self.body)),
+                                 ((9200, None), (9201, self.body))]
+        with patch.object(live, "perf_counter_ns", side_effect=[10_000_000, 510_000_000]):
+            self.assertEqual(self.cli(), 0)
+        summary = json.loads(self.stderr.getvalue().splitlines()[-1])
+        self.assertEqual((summary["rows"], summary["elapsed_ms"]), (4, 500))
+        self.assertEqual(summary["attempts_per_second"], 6)
+        self.assertEqual(summary["valid_pairs_per_second"], 2)
 
     def test_relative_clocks_thresholds_and_html_handoff(self):
         self.assertEqual(self.cli(), 0)
