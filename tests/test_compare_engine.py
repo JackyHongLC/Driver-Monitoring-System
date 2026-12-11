@@ -11,8 +11,8 @@ from src.distraction import compare_engine
 from src.distraction.deployment import manifest_path, model_spec, sha256
 
 
-class EngineComparisonTest(unittest.TestCase):
-    """Simulate trtexec output, never load a real engine."""
+class EngineFixture(unittest.TestCase):
+    """A synthetic board input, engine receipt and reference shared by both paths."""
 
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -45,6 +45,8 @@ class EngineComparisonTest(unittest.TestCase):
     def save_reference(self):
         (self.root / "reference.json").write_text(json.dumps(self.reference), encoding="utf-8")
 
+
+class EngineComparisonTest(EngineFixture):
     def simulate(self, command, cwd, **kwargs):
         self.assertIn(f"--loadEngine={self.engine.resolve()}", command)
         self.assertIn("--loadInputs=image:input.f32", command)
@@ -64,6 +66,8 @@ class EngineComparisonTest(unittest.TestCase):
         with patch.object(subprocess, "run", side_effect=self.simulate):
             status, result = self.cli("match.json")
             self.assertEqual(status, 0)
+            self.assertNotIn("python", result)
+            self.assertNotIn("python", result["samples"][0])
             self.assertEqual(result["top1_matches"], 1)
             self.assertEqual(result["max_probability_diff"], 0)
             self.output.update(dimensions="1x10", values=[4, 3] + [0] * 8)
@@ -102,4 +106,16 @@ class EngineComparisonTest(unittest.TestCase):
                 self.output[key] = original
         with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "failed")):
             with self.assertRaisesRegex(ValueError, "failed"):
+                compare_engine.compare_engine(self.engine, self.root)
+
+    def test_changed_build_receipt_invalidates_comparison(self):
+        def replace_receipt(*args):
+            path = manifest_path(self.engine)
+            receipt = json.loads(path.read_bytes())
+            receipt["source"]["onnx_sha256"] = "c" * 64
+            path.write_text(json.dumps(receipt), encoding="utf-8")
+            return self.values
+
+        with patch.object(compare_engine, "run_sample", side_effect=replace_receipt):
+            with self.assertRaisesRegex(ValueError, "清單已變更"):
                 compare_engine.compare_engine(self.engine, self.root)

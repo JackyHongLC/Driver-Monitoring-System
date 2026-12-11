@@ -222,6 +222,8 @@ $LASTEXITCODE
 - 換機時先比對兩個模型的 SHA-256，再依 `image_sha256` 找相同照片。若 `input_sha256` 不同，先核對解碼與前處理。它是縮放、正規化後 NCHW 張量的小端序 float32 位元組雜湊。報告依 `codes` 順序保存兩組 logits，留在本機供後續板端比對。
 - 這項檢查衡量匯出前後的一致性。辨識準確率需另外使用有標註的跨駕駛驗證集評估。
 
+合成壓力測試發現，已發布的 SAM-DD 權重在全零輸入張量及純色 RGB（124、116、104）影像上，PyTorch CPU 與 ONNX Runtime 的最高分類相同，部分 logits 仍超出上述容許值。全零張量與黑色影像的正規化結果不同。請保留未通過的紀錄，勿將缺幀補成全零張量或放寬門檻。
+
 ### 5. 把分心模型帶到另一台電腦或 Jetson
 
 匯出會在同一目錄產生 `best.onnx` 和 `best.onnx.json`。ONNX 內記錄 `distraction.profile`。JSON 依輸出順序列出代碼和中文名稱，另記錄模型 SHA-256、輸入輸出規格及正規化數值。舊匯出若缺少清單，請用原始權重重新匯出。例子中 `sam1` 是喝水，`c1` 是右手傳訊息，不能只看數字。
@@ -286,7 +288,7 @@ python3 -m src.distraction.build_engine weights/best.onnx --profile sam_dd --bui
 
 確認成功結束且 `reference.json` 的 `passed` 為 `true`，再私下將整個 `results/board-inputs/` 複製到板端相同位置。每個 `.f32` 都是已做前處理的單張影像，可還原畫面。請先確認授權允許換機使用，並將輸入和報告留在 Git 之外。
 
-板端只需 Python 標準函式庫和 `trtexec`。請只載入可信的本機引擎，保留第 7 節的同名清單。重跑時換新報告檔名。
+板端預設只需 Python 標準函式庫和 `trtexec`。請只載入可信的本機引擎，保留第 7 節的同名清單。重跑時換新報告檔名。
 
 ```sh
 python3 -m src.distraction.compare_engine results/orin-run-01/model.engine results/board-inputs --report results/engine-compare.json
@@ -294,13 +296,21 @@ python3 -m src.distraction.compare_engine results/orin-run-01/model.engine resul
 
 工具核對模型來源、類別順序、引擎和每筆輸入的 SHA-256，逐張記錄分類及分數差異。讀取格式參考 [NVIDIA 的輸出範例程式](https://github.com/NVIDIA/TensorRT/blob/release/10.3/samples/common/sampleReporting.cpp#L452-L473)。
 
+要一起驗證雙路推論使用的 TensorRT Python 程式，請在可匯入 `tensorrt` 且 PyTorch 支援 CUDA 的環境加上 `--with-python`。直接執行下方命令即可完成三方比對。
+
+```sh
+python3 -m src.distraction.compare_engine results/orin-run-01/model.engine results/board-inputs --with-python --report results/engine-three-way.json
+```
+
+程式先逐張執行 `trtexec`，完成後只建立一次 Python 推論環境，逐筆重新核對同一批 `.f32`。報告最上層保留 ONNX 對 `trtexec` 的結果。`python.vs_onnx` 和 `python.vs_trtexec` 分別統計 Python 與另外兩者的最高分類一致筆數、logits 和機率最大絕對差。各筆的 `python` 欄位可回查分類、原始分數與差異。
+
 | 結束碼 | 如何判讀 |
 | --- | --- |
 | 0 | 每張最高分類相同。仍需檢視 logits 和機率的最大絕對差，FP16 容許差異待確認。 |
-| 1 | 有分類不同。報告仍會保存，可按輸入雜湊對照兩端分數。 |
+| 1 | 任一組最高分類不同。報告仍會保存，可按輸入雜湊對照各端分數。 |
 | 2 | 輸入、清單、工具執行或報告寫入有誤，先查看錯誤訊息。 |
 
-這一步直接重用張量，每張都重新啟動工具。板端影像前處理、真實分類準確率、暖機後延遲和 FPS 需分別測試。
+這一步直接重用張量。板端影像前處理、真實分類準確率、暖機後延遲和 FPS 需分別測試。
 
 ### 9. 量測引擎延遲與 FPS
 
@@ -335,7 +345,7 @@ python3 -m src.distraction.replay results/orin-run-01/model.engine results/side.
 
 每次執行共用一個引擎、執行環境及一組 GPU 緩衝區，依序處理各幀。前處理、類別表、softmax 和缺幀格式沿用原本流程。要測[雙路錄影](../README.md#雙視角錄影回放整合提案)或[雙鏡頭](../README.md#雙鏡頭推論試跑提案)，只替換 `--distraction` 的路徑。正面眼嘴模型和兩路取像照常分開。
 
-目前只完成合成測試，尚未在 Jetson 執行 TensorRT。第 8 節比對的是 `trtexec`，仍需在目標板用相同樣本核對上述 Python 推論結果，再量測雙路延遲、FPS 與缺幀。
+目前只完成合成測試，尚未在 Jetson 執行 TensorRT。請在目標板用第 8 節的 `--with-python` 核對相同張量的結果，再確認影像前處理及雙路延遲、FPS 與缺幀。
 
 ## 用錄影測試分心分類
 

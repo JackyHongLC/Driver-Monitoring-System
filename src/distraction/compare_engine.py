@@ -5,9 +5,10 @@ import json
 import math
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
-from .deployment import sha256, verify_engine
+from .deployment import verify_engine
 from .jetson import inspect_environment
 
 
@@ -23,6 +24,21 @@ def softmax(values):
     weights = [math.exp(x - peak) for x in values]
     total = sum(weights)
     return [x / total for x in weights]
+
+
+def differences(left, right):
+    return {
+        "max_logit_diff": max(abs(a - b) for a, b in zip(left, right)),
+        "max_probability_diff": max(abs(a - b) for a, b in zip(softmax(left), softmax(right))),
+    }
+
+
+def summary(rows, matches):
+    return {
+        "top1_matches": matches,
+        "max_logit_diff": max(row["max_logit_diff"] for row in rows),
+        "max_probability_diff": max(row["max_probability_diff"] for row in rows),
+    }
 
 
 def run_sample(binary, engine, payload, spec):
@@ -72,7 +88,37 @@ def read_input(bundle, index, sample, spec):
     return payload
 
 
-def compare_engine(engine, bundle):
+def compare_python(engine, bundle, spec, samples, rows):
+    """Replay the same checked inputs after trtexec exits, using one Python context."""
+    import torch
+    from .trt_runtime import TensorRTClassifier
+
+    if sys.byteorder != "little":
+        raise ValueError("參考輸入需要小端序 float32 環境")
+    model = TensorRTClassifier(engine)
+    codes = spec["codes"]
+    for index, (sample, row) in enumerate(zip(samples, rows, strict=True)):
+        payload = read_input(bundle, index, sample, spec)
+        batch = torch.frombuffer(bytearray(payload), dtype=torch.float32).reshape(spec["input"]["shape"])
+        with torch.inference_mode():
+            output = model(batch)
+        if (not isinstance(output, torch.Tensor) or output.dtype != torch.float32
+                or list(output.shape) != spec["output"]["shape"]):
+            raise ValueError("TensorRT Python 輸出型別或形狀不符")
+        values = scores(output[0].tolist(), len(codes))
+        row["python"] = {
+            "class_id": codes[values.index(max(values))], "logits": values,
+            "vs_onnx": differences(sample["onnx_logits"], values),
+            "vs_trtexec": differences(row["engine_logits"], values),
+        }
+    result = {}
+    for key, label in (("vs_onnx", "onnx_class"), ("vs_trtexec", "engine_class")):
+        matches = sum(row["python"]["class_id"] == row[label] for row in rows)
+        result[key] = summary([row["python"][key] for row in rows], matches)
+    return result
+
+
+def compare_engine(engine, bundle, *, with_python=False):
     engine = engine.resolve()
     receipt, samples, reference_hash = load_reference(engine, bundle)
     spec = receipt["source"]
@@ -95,40 +141,43 @@ def compare_engine(engine, bundle):
             "image_sha256": sample["image_sha256"], "input_sha256": sample["input_sha256"],
             "onnx_class": label, "engine_class": codes[actual.index(max(actual))],
             "engine_logits": actual,
-            "max_logit_diff": max(abs(a - b) for a, b in zip(expected, actual)),
-            "max_probability_diff": max(abs(a - b) for a, b in zip(softmax(expected), softmax(actual))),
+            **differences(expected, actual),
         })
-    if sha256(engine) != receipt["engine_sha256"]:
-        raise ValueError("比對期間引擎檔已變更")
-    return {
+    report = {
         "profile": spec["profile"], "codes": codes, "onnx_sha256": spec["onnx_sha256"],
         "engine_sha256": receipt["engine_sha256"], "reference_sha256": reference_hash,
         "environment_check": environment, "count": len(rows),
-        "top1_matches": sum(row["onnx_class"] == row["engine_class"] for row in rows),
-        "max_logit_diff": max(row["max_logit_diff"] for row in rows),
-        "max_probability_diff": max(row["max_probability_diff"] for row in rows),
+        **summary(rows, sum(row["onnx_class"] == row["engine_class"] for row in rows)),
         "samples": rows,
     }
+    if with_python:
+        report["python"] = compare_python(engine, bundle, spec, samples, rows)
+    if verify_engine(engine) != receipt:
+        raise ValueError("比對期間引擎檔或清單已變更")
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("engine", type=Path)
     parser.add_argument("bundle", type=Path)
+    parser.add_argument("--with-python", action="store_true",
+                        help="Also compare the project's TensorRT Python runtime with ONNX and trtexec")
     parser.add_argument("--report", required=True, type=Path, help="New local JSON report")
     args = parser.parse_args()
     try:
         if args.report.exists():
             raise FileExistsError(f"報告已存在，請換檔名 {args.report}")
-        data = compare_engine(args.engine, args.bundle)
+        data = compare_engine(args.engine, args.bundle, with_python=args.with_python)
         args.report.parent.mkdir(parents=True, exist_ok=True)
         with args.report.open("x", encoding="utf-8") as stream:
             json.dump(data, stream, indent=2, ensure_ascii=False, allow_nan=False)
             stream.write("\n")
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
         parser.error(str(error))
     print(json.dumps({k: v for k, v in data.items() if k != "samples"}, ensure_ascii=False, indent=2))
-    return 0 if data["top1_matches"] == data["count"] else 1
+    comparisons = [data, *data.get("python", {}).values()]
+    return 0 if all(item["top1_matches"] == data["count"] for item in comparisons) else 1
 
 
 if __name__ == "__main__":

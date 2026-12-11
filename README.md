@@ -26,7 +26,7 @@
 
 **換機後使用側面 ONNX**，先依[分心辨識指南](docs/distraction.md#用錄影測試分心分類)核對模型和同名清單。下方 `src.monitor` 與 `src.live` 範例可將 `--distraction weights/distraction.pt` 換成 `--distraction weights/best.onnx`，並把 `best.onnx.json` 放在同一目錄。預警和回放檔格式不變。
 
-**在 Jetson 試用側面 TensorRT**，先在目標板建置及比對引擎，再按[板端推論步驟](docs/distraction.md#10-用板端引擎試跑側面分心分類)測試。兩個入口都可改用 `--distraction results/orin-run-01/model.engine`。正面仍使用獨立的眼嘴模型。
+**在 Jetson 試用側面 TensorRT**，先在目標板建置引擎，用 [`--with-python` 比對 ONNX、trtexec 與 Python](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)，再按[板端推論步驟](docs/distraction.md#10-用板端引擎試跑側面分心分類)測試。兩個入口都可改用 `--distraction results/orin-run-01/model.engine`。正面仍使用獨立的眼嘴模型。
 
 ## 先看雙路預警展示
 
