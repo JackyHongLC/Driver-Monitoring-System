@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 檢查雙鏡頭與對齊錄影 | [雙鏡頭取像](src/cameras.py) · [讀取影格](src/video.py) · [雙路回放](src/monitor.py) | 正面給疲勞、側面給分心。錄影可配對推論，實機可先檢查取像 |
 | 雙鏡頭推論試跑 | [取像與計時](src/live.py) | 逐筆輸出預警，可另存雙路觀測供動作回放與哈欠計次。實機效能待測 |
-| 正面眼嘴偵測 | [單幀轉接提案](src/fatigue/adapter.py) · [疲勞分支原範例](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/src/webcam_test.py) | YOLOv8 眼嘴框、類別與分數，格式待確認 |
+| 正面眼嘴偵測 | [訓練](training/train_fatigue.py) · [正面鏡頭試跑](src/fatigue/webcam.py) · [雙路轉接](src/fatigue/adapter.py) | YOLOv8 眼嘴框、類別與分數，實拍驗證待完成 |
 | 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練) · [換機重測](training/evaluate_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
 | 閉眼與分心預警 | [離線計時提案](src/warning/replay.py) | 各路的時間、狀態與持續毫秒數，交給回放介面 |
 | 哈欠次數 | [候選事件計次](src/warning/yawns.py) | 從正面偵測結果試算近期次數，可獨立輸出或在雙路回放對照 |
@@ -34,6 +34,22 @@ python -S -m src.check_weights --fatigue weights/best.pt --distraction weights/d
 ```
 
 符合參考版本時回傳 0 並列出模型與雜湊。檔案缺失、重複、放錯或版本不符時回傳 2。雙路錄影與即時推論也會在載入前攔下兩份內容相同的 `.pt` 或放錯位置的參考權重，其他自訓權重仍可使用，請自行確認來源和版本。
+
+### 單獨測正面鏡頭或訓練眼嘴模型
+
+正面程式整理自[組員的疲勞偵測提交 ddbda15](https://github.com/JackyHongLC/Driver-Monitoring-System/commit/ddbda15)。桌機需安裝 Ultralytics、OpenCV，訓練入口另使用 PyYAML。雙路試跑還需安裝分心模型的相依套件。已測桌機推論組合包含 PyTorch 2.12.0 CPU 和 Ultralytics 8.4.56。Jetson 需使用與板端環境相容的套件。
+
+```sh
+python -m src.fatigue.webcam --weights weights/best.pt --camera 0 --device cpu
+```
+
+獨立試跑會占用一支實體鏡頭。按 Q 或 Esc 結束後，才啟動雙鏡頭推論。只想了解參數可用 `--help`，無須開啟鏡頭。
+
+需要重現組員訓練時，自行準備獲授權的眼嘴資料、對應的 YOLO 資料 YAML，以及可信的 YOLOv8n 初始權重。以下命令會實際訓練，輸出請指定新目錄。
+
+```sh
+python -m training.train_fatigue --data datasets/Eyes_Yawning/data.yaml --weights weights/yolov8n.pt --device 0 --output runs/fatigue/baseline
+```
 
 [Val 獨立評估](docs/distraction.md#val-獨立評估)的側拍單幀準確率為 80.33%，正常駕駛單幀誤報率為 10.50%。最常見的誤報是低頭。可在 [Tester 選模驗證組](docs/distraction.md#tester-分心計時前的單幀分析)檢查哪些分類會進入分心計時，再用實拍核對持續時間和警示次數。
 

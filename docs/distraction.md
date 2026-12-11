@@ -4,10 +4,10 @@
 
 ## 跨電腦開發
 
-本功能合併前請使用 `feature/distraction`。首次下載可執行下列指令。
+以下命令取得本次雙路整合版本。PR 合併後請將分支名稱換成 `main`。原本的 `feature/distraction` 保留分心模組的開發歷史。
 
 ```sh
-git clone -b feature/distraction https://github.com/JackyHongLC/Driver-Monitoring-System.git
+git clone -b integration/dual-camera https://github.com/JackyHongLC/Driver-Monitoring-System.git
 cd Driver-Monitoring-System
 ```
 
@@ -15,7 +15,7 @@ cd Driver-Monitoring-System
 
 ```sh
 git fetch origin
-git switch feature/distraction
+git switch integration/dual-camera
 git pull --ff-only
 git rev-parse HEAD
 ```
