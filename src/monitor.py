@@ -1,6 +1,7 @@
 """Pair front-view fatigue and side-view distraction observations from two recordings."""
 import argparse
 from contextlib import ExitStack, nullcontext
+from fractions import Fraction
 from functools import partial
 import json
 from pathlib import Path
@@ -51,11 +52,59 @@ def pairs(front, side, tolerance_ms):
             a, b = next(front, None), next(side, None)
 
 
+class RecordingClock:
+    """Map both recordings to elapsed milliseconds using the front clock's rate."""
+
+    def __init__(self, *, side_offset_ms=None, sync_points_ms=None):
+        self.points = []
+        if sync_points_ms is None:
+            if side_offset_ms is not None and type(side_offset_ms) is not int:
+                raise ValueError("起始偏移須為整數毫秒")
+            self._rate, self._offset = 1, side_offset_ms or 0
+        else:
+            if side_offset_ms is not None:
+                raise ValueError("固定偏移與兩點校時只能擇一")
+            if (not isinstance(sync_points_ms, (list, tuple)) or len(sync_points_ms) != 4
+                    or any(type(t) is not int or t < 0 for t in sync_points_ms)):
+                raise ValueError("兩點校時需要兩組正面、側面非負整數毫秒")
+            f1, s1, f2, s2 = sync_points_ms
+            if f2 <= f1 or s2 <= s1:
+                raise ValueError("兩路的第二個校時事件都須晚於第一個")
+            self.points = list(sync_points_ms)
+            self._rate = Fraction(f2 - f1, s2 - s1)
+            self._offset = f1 - s1 * self._rate
+        self.side_offset_ms = round(self._offset)
+        self._shift = max(0, -self.side_offset_ms)
+
+    def side_ms(self, time_ms):
+        """Use the same rounding for side frames and manual annotation boundaries."""
+        if type(time_ms) is not int or time_ms < 0:
+            raise ValueError("側面原片時間須為非負整數毫秒")
+        return round(time_ms * self._rate + self._offset) + self._shift
+
+    def aligned(self, rows, *, side):
+        anchors = self.points[1::2] if side else self.points[::2]
+        view = "側面" if side else "正面"
+        previous = -1
+        last_raw = None
+        for raw, frame in rows:
+            if anchors and last_raw is None and raw > anchors[0]:
+                raise ValueError(f"{view}第一個校時事件早於錄影範圍")
+            time = self.side_ms(raw) if side else raw + self._shift
+            if time <= previous:
+                raise ValueError(f"{view}校時後毫秒未遞增，請核對校時事件與幀率")
+            previous, last_raw = time, raw
+            yield time, frame
+        if anchors and (last_raw is None or last_raw < anchors[1]):
+            raise ValueError(f"{view}錄影未涵蓋第二個校時事件")
+
+
 def replay(front, side, output=None, distraction=None, fatigue=None, *, tolerance_ms,
-           front_fps=None, side_fps=None, side_offset_ms=0):
+           front_fps=None, side_fps=None, side_offset_ms=None, sync_points_ms=None):
     """Omit both predictors and output to inspect timing without running models."""
-    if type(tolerance_ms) is not int or tolerance_ms < 0 or type(side_offset_ms) is not int:
-        raise ValueError("時間差上限須為非負整數，起始偏移須為整數毫秒")
+    if type(tolerance_ms) is not int or tolerance_ms < 0:
+        raise ValueError("時間差上限須為非負整數毫秒")
+    clock = RecordingClock(side_offset_ms=side_offset_ms, sync_points_ms=sync_points_ms)
     if not front.is_file() or not side.is_file() or front.samefile(side):
         raise ValueError("請指定兩個不同的正面與側面錄影檔")
     if output is None:
@@ -66,21 +115,23 @@ def replay(front, side, output=None, distraction=None, fatigue=None, *, toleranc
     if output is not None and output.exists():
         raise FileExistsError(output)
     summary = dict(paired=0, both_valid=0, front_only=0, side_only=0, front_invalid=0, side_invalid=0,
-                   tolerance_ms=tolerance_ms, side_offset_ms=side_offset_ms,
+                   tolerance_ms=tolerance_ms, side_offset_ms=clock.side_offset_ms,
                    front_fps=front_fps, side_fps=side_fps, max_abs_skew_ms=None,
                    front_max_gap_ms=None, side_max_gap_ms=None)
+    if clock.points:
+        summary["sync_points_ms"] = clock.points
     previous = {"front": None, "side": None}
     with ExitStack() as stack:
-        def recording(path, fps, offset):
+        def recording(path, fps, *, is_side):
             capture = cv2.VideoCapture(str(path))
             stack.callback(capture.release)
             if not capture.isOpened():
                 raise ValueError(f"無法開啟錄影 {path.name}")
-            return ((time + offset, frame) for time, frame in frames(capture, fps))
+            return clock.aligned(frames(capture, fps), side=is_side)
 
         # Both clocks start at the earlier recording's origin.
-        front_rows = recording(front, front_fps, max(0, -side_offset_ms))
-        side_rows = recording(side, side_fps, max(0, side_offset_ms))
+        front_rows = recording(front, front_fps, is_side=False)
+        side_rows = recording(side, side_fps, is_side=True)
         if output is not None:
             output.parent.mkdir(parents=True, exist_ok=True)
         destination = output.open("x", encoding="utf-8") if output is not None else nullcontext()
@@ -124,12 +175,15 @@ def main():
     parser.add_argument("--distraction", type=Path, help="Side-view checkpoint, ONNX or local TensorRT engine with manifest")
     parser.add_argument("--check-sync", action="store_true", help="Check video timing without models or output")
     parser.add_argument("--tolerance-ms", type=int, required=True, help="Maximum allowed difference in ms")
-    parser.add_argument("--side-offset-ms", type=int, default=0, help="Positive if the side recording starts later")
+    clock = parser.add_mutually_exclusive_group()
+    clock.add_argument("--side-offset-ms", type=int, help="Positive if the side recording starts later")
+    clock.add_argument("--sync-points-ms", type=int, nargs=4, metavar=("F1", "S1", "F2", "S2"),
+                       help="Front and side times of two shared events to correct linear clock drift")
     parser.add_argument("--front-fps", type=float)
     parser.add_argument("--side-fps", type=float)
     args = parser.parse_args()
     options = dict(tolerance_ms=args.tolerance_ms, side_offset_ms=args.side_offset_ms,
-                   front_fps=args.front_fps, side_fps=args.side_fps)
+                   sync_points_ms=args.sync_points_ms, front_fps=args.front_fps, side_fps=args.side_fps)
     try:
         if args.check_sync:
             if any((args.fatigue, args.distraction, args.output)):

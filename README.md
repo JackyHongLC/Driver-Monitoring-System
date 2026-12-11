@@ -110,6 +110,14 @@ python -m src.monitor --front results/front.mp4 --side results/side.mp4 --tolera
 
 `front_max_gap_ms` 和 `side_max_gap_ms` 分別顯示各路相鄰可讀影格的最大間隔，少於兩幀時為 `null`。`max_abs_skew_ms` 只統計成功配對且兩邊皆可讀的最大絕對時間差。請一起看單路筆數，配對很少時差值仍可能很小。程式只核對錄影時間戳，實際動作是否同步仍需人工確認。
 
+若開頭對準、片尾卻逐漸錯開，選兩路都拍到、相隔較遠的兩個事件。依序輸入「事件一正面、事件一側面、事件二正面、事件二側面」的原片毫秒數。以下示範兩路時間差由 200 增至 300 毫秒。
+
+```sh
+python -m src.monitor --front results/front.mp4 --side results/side.mp4 --tolerance-ms 20 --sync-points-ms 1200 1000 61300 61000 --check-sync
+```
+
+兩點校時以正面為準，按兩個事件的時間跨度等比例換算整段側面時間，取到整數毫秒，再以較早的錄影起點為零。請保存摘要的 `sync_points_ms`，推論時沿用這四個數字。兩路事件都須依序落在各自錄影範圍內。若時間差固定，只用 `--side-offset-ms` 即可，兩個選項互斥。建議另找中間事件核對，遇到剪接、跳時或不規則漂移時請分段確認。
+
 確認校時後，用相同的時間參數加上兩份可信的本機權重執行推論。環境需含分心模組套件與 `ultralytics`。單獨執行分心模組無須安裝 YOLO。
 
 ```sh
@@ -166,7 +174,13 @@ python -m src.warning.episodes results/monitor.jsonl --eye-ms 1000 --distraction
 
 ### 用人工標註核對分心警示
 
-先看側面原片，獨立標出確定正常或分心的時段，遮擋及看不清楚的時段留空。使用 `distraction.timestamp_ms` 的校正時間。若以 `src.monitor` 的側面影片時間標註，請加上 `max(0, side_offset_ms)`。例如偏移量為 200 毫秒，側面原片第 800 毫秒對應標註第 1,000 毫秒。
+先看側面原片，獨立標出確定正常或分心的時段，遮擋及看不清楚的時段留空。使用 `distraction.timestamp_ms` 的校正時間。只用固定偏移時，原片時間加上 `max(0, side_offset_ms)`。例如偏移量為 200 毫秒，側面原片第 800 毫秒對應標註第 1,000 毫秒。
+
+使用兩點校時時，摘要的 `side_offset_ms` 只代表起點差。請用同一組 `sync_points_ms` 換算每段標註的起點與終點。沿用上例，側面原片的 31,000 毫秒會換算為 31,250 毫秒。
+
+```sh
+python -c "from src.monitor import RecordingClock; print(RecordingClock(sync_points_ms=(1200,1000,61300,61000)).side_ms(31000))"
+```
 
 用 `(Get-FileHash results/monitor.jsonl -Algorithm SHA256).Hash` 取得觀測檔雜湊。將下方合成範例的雜湊和時段換成實際值，存成 UTF-8 的 `results/side-labels.json`。每段含起點、不含終點，按時間排序且不可重疊。觀測檔與標註檔一起留在本機，檔案內容或換行變動都會影響雜湊。
 
