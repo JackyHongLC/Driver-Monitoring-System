@@ -208,6 +208,8 @@ $LASTEXITCODE
 
 同目錄的 `best.onnx` 使用 opset 17，輸入 `image` 為 float32、形狀 [1, 3, 224, 224]。輸出 `logits` 形狀為 [1, 10]，沿類別軸做 softmax 得到分數。匯出時檢查模型結構並用同張照片比對 PyTorch 和 ONNX Runtime 的輸出。Jetson 上需另建 TensorRT FP16 引擎及量測延遲。
 
+匯出先在暫存目錄用實際推論程式檢查模型與清單。最高分類不同或任一 logit 超出下節門檻時，指令回傳 2，列出兩個類別和最大絕對差，保留原檔。若替換清單失敗，程式會還原舊模型或移除首次匯出的新檔。若還原也受阻，保留錯誤訊息所列的 `previous-*.onnx`，解除檔案鎖定後按原檔名放回，依第 5 節核對雜湊。兩個檔案分開替換，請勿同時匯出到相同位置，中途斷電後也要重驗。
+
 ### 4. 在電腦上用同一批影像比對 PyTorch 和 ONNX
 
 將一組固定、獲授權的影像放到 `results/check-images/`，盡量涵蓋各類動作。工具會讀取子目錄內所有 JPG、JPEG、PNG。以下假設原權重、匯出檔與清單都在 `weights/`。
@@ -223,6 +225,15 @@ $LASTEXITCODE
 - 這項檢查衡量匯出前後的一致性。辨識準確率需另外使用有標註的跨駕駛驗證集評估。
 
 合成壓力測試發現，已發布的 SAM-DD 權重在全零輸入張量及純色 RGB（124、116、104）影像上，PyTorch CPU 與 ONNX Runtime 的最高分類相同，部分 logits 仍超出上述容許值。全零張量與黑色影像的正規化結果不同。請保留未通過的紀錄，勿將缺幀補成全零張量或放寬門檻。
+
+要在另一台電腦重現純色測試，可在新目錄使用權重副本。兩套已測 CPU 環境都回傳 2，其他版本請記錄實際結果。
+
+```powershell
+$trial = New-Item -ItemType Directory -Path "results/export-$([guid]::NewGuid())"
+Copy-Item weights/distraction-sam-dd-20261211.pt "$trial/test.pt"
+& $python -c "from PIL import Image; import sys; Image.new('RGB',(240,135),(124,116,104)).save(sys.argv[1])" "$trial/solid.png"
+& $python -m src.distraction "$trial/test.pt" "$trial/solid.png" --export-onnx
+```
 
 ### 5. 把分心模型帶到另一台電腦或 Jetson
 

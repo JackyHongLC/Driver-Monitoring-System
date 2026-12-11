@@ -32,7 +32,7 @@
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可分路計時、[回查側面動作](README.md#回查分心持續時間與警示起點)及[比對人工標註](README.md#用人工標註核對分心警示) | 以同步實拍及獨立標註核對誤報與未確認片段 |
 | 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | [離線計次提案](README.md#從正面觀測試算哈欠次數提案)支援獨立輸出與雙路回放，未接入警示音 | 與疲勞模組核對實拍遮擋及分隔條件 |
 | 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可對照動作、分數與預警。回放可看哈欠候選，並依[人工標註](README.md#用人工標註核對分心警示)篩選及定位分心警示 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
-| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測。[側面引擎三方比對](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)已接入，TensorRT 僅經模擬 | 實拍核對低頭誤報，待 [Jetson 量測](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) |
+| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測。[匯出](docs/distraction.md#3-單張推論與匯出)比對失敗會保留原檔。[引擎三方比對](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)僅經模擬 | 核對低對比畫面的數值差異，待 [Jetson 量測](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) |
 
 ## 跨模組約定
 
@@ -307,3 +307,8 @@
 - [引擎比對](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)加上 `--with-python` 可重用 `ca03471` 的側面推論程式。預設保留標準函式庫與 `trtexec` 路徑，未變更影像輸出、時間規格或疲勞分支 `ddbda15`。
 - Windows、Python 3.11。以 `python -m unittest discover -s tests -p "test_compare_python.py"` 通過 6 項，`python -S -m unittest discover -s tests -p "test_*engine.py"` 通過 14 項，專案共 195 項免訓練測試通過。另用兩張合成 RGB 圖和已發布權重，在 RTX 4060 上以 PyTorch CUDA 和 ONNX Runtime CPU 模擬兩個 TensorRT 執行端，最高分類一致。尚未驗證實際 TensorRT 或板端效能。
 - 另測純色 RGB（124、116、104）及全零張量，兩套 CPU 環境均出現最高分類一致但部分 logits 超出匯出容許值。全零張量最大絕對差約 0.0062。保留原門檻，下一步核對低對比輸入及實際板端結果。未使用 Val 調參或重訓。
+
+### 2026-12-11｜ONNX 匯出失敗時保留原模型與清單｜feature/distraction
+
+- 單張匯出沿用多張比對的最高分類與 logits 門檻。Windows、Python 3.11 執行 `python -m unittest discover -s tests -p "test_export_publish.py"` 通過 6 項，涵蓋數值偏差、近同分換類及檔案替換失敗。專案共 201 項免訓練測試通過。模型格式、雙路輸出及疲勞分支 `ddbda15` 未變。
+- 使用已發布的權重副本，在 CPU 上以 PyTorch 2.12.0／ONNX Runtime 1.28.0 和 2.5.1／1.23.2 匯出合成雜訊圖，再做[純色與全零壓力測試](docs/distraction.md#4-在電腦上用同一批影像比對-pytorch-和-onnx)。兩套環境均拒絕兩種超差輸入，原 ONNX 與清單的 SHA-256 保持相同。數值差異仍存在，下一步用真實低對比畫面與板端引擎核對。未重訓，未測 Jetson。
