@@ -1,0 +1,32 @@
+[
+  {
+    "timestamp_ms": 0,
+    "valid": true,
+    "class_id": "c0",
+    "label": "正常駕駛",
+    "confidence": 0.91,
+    "probabilities": {
+      "c0": 0.91, "c1": 0.01, "c2": 0.01, "c3": 0.01, "c4": 0.01,
+      "c5": 0.01, "c6": 0.01, "c7": 0.01, "c8": 0.01, "c9": 0.01
+    }
+  },
+  {
+    "timestamp_ms": 100,
+    "valid": true,
+    "class_id": "c1",
+    "label": "右手傳訊息",
+    "confidence": 0.82,
+    "probabilities": {
+      "c0": 0.02, "c1": 0.82, "c2": 0.02, "c3": 0.02, "c4": 0.02,
+      "c5": 0.02, "c6": 0.02, "c7": 0.02, "c8": 0.02, "c9": 0.02
+    }
+  },
+  {
+    "timestamp_ms": 200,
+    "valid": false,
+    "class_id": null,
+    "label": null,
+    "confidence": null,
+    "probabilities": null
+  }
+]

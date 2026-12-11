@@ -8,12 +8,24 @@
 *.tar.gz
 *.tgz
 
+# Keep local driving recordings out of the public repository.
+*.avi
+*.mp4
+*.m4v
+*.mov
+*.mkv
+*.webm
+
 # Model weights, exports and generated training outputs
 /weights/
 *.pt
 *.pth
 *.onnx
+*.onnx.json
 *.engine
+*.engine.json
+*.engine.log
+*.f32
 *.ckpt
 *.safetensors
 /runs/
@@ -24,6 +36,8 @@
 .env.*
 !.env.example
 kaggle.json
+local_data.yaml
+/Ultralytics/
 .venv/
 venv/
 __pycache__/

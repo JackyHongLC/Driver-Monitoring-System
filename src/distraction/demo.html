@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>分心分類回放</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; background:#edf3f4; color:#153344; font:17px/1.6 system-ui,sans-serif }
+  main { max-width:820px; margin:5vh auto; padding:0 18px }
+  header,nav,.line { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px }
+  h1,h2,p { margin:0 }
+  h1 { font-size:clamp(24px,5vw,34px) }
+  h2 { font-size:clamp(28px,6vw,44px); line-height:1.35; margin:8px 0 18px }
+  small,footer { color:#456172; font-size:15px }
+  #source { background:#fff2ca; color:#674410; border-radius:6px; padding:4px 12px; font-weight:bold }
+  section { margin:18px 0; padding:clamp(16px,4vw,32px); border:1px solid #cadadd; border-radius:16px; background:white }
+  #time,output,.value { font-variant-numeric:tabular-nums }
+  #time { color:#006e67; font-weight:bold }
+  #scores { min-height:160px }
+  .bar { height:8px; background:#e5eeee; margin:4px 0 14px; border-radius:8px; overflow:hidden }
+  .fill { height:100%; background:#77969d }
+  .bar:first-of-type .fill { background:#00796f }
+  input { width:100%; margin:8px 0 16px; min-height:32px; accent-color:#00796f }
+  button { font:inherit; border:1px solid #a5babe; background:white; color:inherit; border-radius:8px; padding:8px 14px; cursor:pointer }
+  button:last-child { background:#006e67; color:white }
+  button:disabled { opacity:.45; cursor:default }
+  :focus-visible { outline:3px solid #bf6400; outline-offset:3px }
+</style>
+<main>
+  <header><h1>分心分類回放</h1><span id="source"></span></header>
+  <p id="summary"></p>
+  <section>
+    <div class="line"><span id="time"></span><output id="position"></output></div>
+    <h2 id="action" aria-live="polite"></h2>
+    <div id="scores"></div>
+    <label for="seek">逐筆檢視</label>
+    <input type="range" id="seek" min="0" value="0">
+    <nav aria-label="切換觀測">
+      <button id="prev">上一筆</button><button id="next">下一筆</button>
+      <button id="change">下一次分類變化</button>
+    </nav>
+  </section>
+  <footer>滑桿按筆數排列，時間以毫秒顯示。分數代表單幀分類結果。此頁未執行疲勞偵測或預警判斷。</footer>
+</main>
+<script id="data" type="application/json">/* OBSERVATIONS */</script>
+<script>
+const get = id => document.getElementById(id)
+const {example, profile, codes, labels, frames} = JSON.parse(get('data').textContent)
+const names = {state_farm:'State Farm', sam_dd:'SAM-DD'}
+const classes = frames.map(([,p]) => p ? p.indexOf(Math.max(...p)) : -1)
+const missing = classes.filter(i => i < 0).length
+const last = frames.length - 1
+get('source').textContent = example ? '合成範例 · 未執行模型' : '本機紀錄 · 來源未驗證'
+get('summary').textContent = (names[profile] || '類別表未知') + '　有效 ' + (frames.length - missing) + ' 筆　無效 ' + missing + ' 筆'
+get('seek').max = last
+
+function show(index) {
+  const [time, scores] = frames[index]
+  const best = classes[index]
+  get('time').textContent = time + ' ms'
+  get('position').textContent = '第 ' + (index + 1) + ' / ' + frames.length + ' 筆'
+  get('action').textContent = scores ? labels[best] : '影像不可用'
+  const panel = get('scores')
+  panel.replaceChildren()
+  if (scores) {
+    const top = scores.map((_, i) => i).sort((a,b) => scores[b] - scores[a]).slice(0,3)
+    for (const i of top) {
+      const row = document.createElement('p')
+      row.className = 'line'
+      row.textContent = codes[i] + '　' + labels[i]
+      const value = document.createElement('span')
+      value.className = 'value'
+      value.textContent = (100 * scores[i]).toFixed(1) + '%'
+      row.append(value)
+      const bar = document.createElement('div')
+      bar.className = 'bar'
+      const fill = document.createElement('div')
+      fill.className = 'fill'
+      fill.style.width = (100 * scores[i]) + '%'
+      bar.append(fill)
+      panel.append(row, bar)
+    }
+  } else {
+    panel.textContent = '這筆沒有分類或分數。可能是取圖失敗或回放插入的中斷標記。'
+  }
+  let change = index + 1
+  while (change <= last && classes[change] === best) change++
+  get('seek').value = index
+  get('seek').setAttribute('aria-valuetext', (index + 1) + '，' + time + ' 毫秒')
+  get('prev').disabled = index === 0
+  get('next').disabled = index === last
+  get('change').disabled = change > last
+  get('prev').onclick = () => show(index - 1)
+  get('next').onclick = () => show(index + 1)
+  get('change').onclick = () => show(change)
+}
+get('seek').oninput = event => show(Number(event.target.value))
+show(0)
+</script>
+</html>

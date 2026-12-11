@@ -2,20 +2,270 @@
 
 本專題以車內攝影機影像辨識駕駛的疲勞徵兆與分心行為，目標是在駕駛持續閉眼、頻繁打哈欠或使用手機時，透過監測介面提供即時提醒。
 
-## 辨識方式
+## 要改哪裡？
 
-| 監測項目 | 模型 | 辨識內容 |
+三位組員按當次任務分工，可共同開發或換人接手。先看下表找入口，再看[最新交接](AGENTS.md)和[分支操作](CONTRIBUTING.md)。功能分支可能比 `main` 多出尚未合併的程式。
+
+| 想修改的功能 | 從哪裡開始 | 交給下一個模組的內容 |
 | --- | --- | --- |
-| 疲勞徵兆 | YOLOv8 | 定位眼睛與嘴巴，辨識睜眼、閉眼及打哈欠三種狀態 |
-| 分心行為 | MobileNetV3 | 將車內影像分為正常駕駛及九種分心動作，包含操作手機、講電話與喝水等 |
+| 檢查雙鏡頭與對齊錄影 | [雙鏡頭取像](src/cameras.py) · [讀取影格](src/video.py) · [雙路回放](src/monitor.py) | 正面給疲勞、側面給分心。錄影可配對推論，實機可先檢查取像 |
+| 雙鏡頭推論試跑 | [取像與計時](src/live.py) | 逐筆輸出預警，可另存雙路觀測供動作回放與哈欠計次。實機效能待測 |
+| 正面眼嘴偵測 | [訓練](training/train_fatigue.py) · [正面鏡頭試跑](src/fatigue/webcam.py) · [雙路轉接](src/fatigue/adapter.py) | YOLOv8 眼嘴框、類別與分數，實拍驗證待完成 |
+| 分心分類 | [單幀推論](src/distraction/model.py) · [錄影回放](src/distraction/replay.py) · [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練) · [換機重測](training/evaluate_distraction.py) | MobileNetV3 動作代碼、名稱、分數與影像有效性 |
+| 閉眼與分心預警 | [離線計時提案](src/warning/replay.py) | 各路的時間、狀態與持續毫秒數，交給回放介面 |
+| 哈欠次數 | [候選事件計次](src/warning/yawns.py) | 從正面偵測結果試算近期次數，可獨立輸出或在雙路回放對照 |
+| 預警介面 | [即時面板](src/ui/panel.py) · [視窗控制](src/ui/display.py) · [回放資料](src/ui/warnings.py) · [網頁](src/ui/warnings.html) | 試跑與網頁回放可分別開啟提示音，共用[警示起點判斷](src/warning/onsets.py) |
+| 分心模型部署 | [匯出](src/distraction/__main__.py) · [多張比對](src/distraction/compare.py) · [換機核對](src/distraction/deployment.py) · [ONNX](src/distraction/onnx_runtime.py) · [TensorRT](src/distraction/trt_runtime.py) | 側面可選 PyTorch、ONNX Runtime CPU 或板端引擎。TensorRT 路徑僅經模擬測試，Jetson 待實測 |
+| [Jetson 部署步驟](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) | [環境檢查](src/distraction/jetson.py) · [建置引擎](src/distraction/build_engine.py) · [比對分數](src/distraction/compare_engine.py) · [量測效能](src/distraction/benchmark_engine.py) | 核對分類與分數，再量測引擎延遲和 FPS。實機待測 |
 
-## 預警與顯示
+兩個模型看不同角度。正面要看清眼睛與嘴巴，側面要能辨識手部與上半身動作。兩路各自推論，再把時間相近的結果交給預警模組。單一視角只驗證對應功能，避免用另一側的影像補缺幀。
 
-單張影像中的閉眼可能只是正常眨眼。為了區分短暫動作與持續異常，系統設計採用時間窗，記錄一段時間內的閉眼時長、哈欠次數及分心動作持續時間。當觀察結果達到預警條件時，介面顯示對應的警示，待駕駛恢復正常狀態後再解除。
+## 換機後核對雙路權重
 
-## 訓練與部署
+| 角度與參數 | 模型 | 範例路徑與來源 |
+| --- | --- | --- |
+| 正面 `--fatigue` | YOLOv8n 眼嘴偵測 | `weights/best.pt`，請自行準備可信且獲授權的本機副本。參考版本為 `feature/fatigue` 的 `ddbda15` 中的 `results/best.pt` |
+| 側面 `--distraction` | MobileNetV3-Small 分心分類 | [weights/distraction-sam-dd-20261211.pt](weights/distraction-sam-dd-20261211.pt)，本分支 `7a213d8` 的 [SAM-DD 推論權重](docs/distraction.md#已訓練的側拍權重) |
 
-眼嘴偵測採用 Open/Closed Eyes & Yawning 資料集，分心分類採用 State Farm Distracted Driver Detection 資料集。模型預計在電腦或雲端完成訓練，匯出為 ONNX 格式，再透過 TensorRT FP16 於 Jetson Orin Nano 上執行推論。
+兩個訓練程式都可能產生 `best.pt`。在專案根目錄用 [check_weights](src/check_weights.py) 按 SHA-256 核對內容，可只指定其中一路。這個命令不載入模型、不開鏡頭，只需要 Python 標準函式庫。
+
+```sh
+python -S -m src.check_weights --fatigue weights/best.pt --distraction weights/distraction-sam-dd-20261211.pt
+```
+
+符合參考版本時回傳 0 並列出模型與雜湊。檔案缺失、重複、放錯或版本不符時回傳 2。雙路錄影與即時推論也會在載入前攔下兩份內容相同的 `.pt` 或放錯位置的參考權重，其他自訓權重仍可使用，請自行確認來源和版本。
+
+### 單獨測正面鏡頭或訓練眼嘴模型
+
+正面程式整理自[組員的疲勞偵測提交 ddbda15](https://github.com/JackyHongLC/Driver-Monitoring-System/commit/ddbda15)。桌機需安裝 Ultralytics、OpenCV，訓練入口另使用 PyYAML。雙路試跑還需安裝分心模型的相依套件。已測桌機推論組合包含 PyTorch 2.12.0 CPU 和 Ultralytics 8.4.56。Jetson 需使用與板端環境相容的套件。
+
+```sh
+python -m src.fatigue.webcam --weights weights/best.pt --camera 0 --device cpu
+```
+
+獨立試跑會占用一支實體鏡頭。按 Q 或 Esc 結束後，才啟動雙鏡頭推論。只想了解參數可用 `--help`，無須開啟鏡頭。
+
+需要重現組員訓練時，自行準備獲授權的眼嘴資料、對應的 YOLO 資料 YAML，以及可信的 YOLOv8n 初始權重。以下命令會實際訓練，輸出請指定新目錄。
+
+```sh
+python -m training.train_fatigue --data datasets/Eyes_Yawning/data.yaml --weights weights/yolov8n.pt --device 0 --output runs/fatigue/baseline
+```
+
+[Val 獨立評估](docs/distraction.md#val-獨立評估)的側拍單幀準確率為 80.33%，正常駕駛單幀誤報率為 10.50%。最常見的誤報是低頭。可在 [Tester 選模驗證組](docs/distraction.md#tester-分心計時前的單幀分析)檢查哪些分類會進入分心計時，再用實拍核對持續時間和警示次數。
+
+**換機後使用側面 ONNX**，先依[分心辨識指南](docs/distraction.md#用錄影測試分心分類)核對模型和同名清單。下方 `src.monitor` 與 `src.live` 範例可改用 `--distraction weights/best.onnx`，並把 `best.onnx.json` 放在同一目錄。預警和回放檔格式不變。
+
+**在 Jetson 試用側面 TensorRT**，先在目標板建置引擎，用 [`--with-python` 比對 ONNX、trtexec 與 Python](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)，再按[板端推論步驟](docs/distraction.md#10-用板端引擎試跑側面分心分類)測試。兩個入口都可改用 `--distraction results/orin-run-01/model.engine`。正面仍使用獨立的眼嘴模型。
+
+## 先看雙路預警展示
+
+在專案根目錄執行下列命令，用瀏覽器開啟 `results/dual-warning.html`。只需 Python 標準函式庫。合成展示會跑過預警計時邏輯，無須模型與攝影機。
+
+```sh
+python -m src.ui.warnings --output results/dual-warning.html
+```
+
+連按兩次「下一次警示」。第 2.5 秒正面閉眼觸發，第 3 秒側面分心也觸發，畫面顯示「右手傳訊息（c1）82.0%」。這是合成分數。拖到第 5 秒可看見正面無法判讀，第 6.5 秒側面沒有樣本，動作和分數會清空。色帶按筆數排列，播放依時間戳推進。輸出檔已存在時請換檔名。
+
+正面卡片另列哈欠候選。範例在第 1 秒和第 3 秒各計一次。第 5 秒雖然無法判讀當下的嘴部狀態，最近 4 秒內仍有第 3 秒的紀錄。哈欠計次只供對照，不會啟動提示音或改變「下一次警示」的位置。
+
+網頁預設靜音。按「提示音關閉」切換為開啟，再按「重播」。範例在第 2.5 秒和第 3 秒各提示一次。暫停、拖曳及手動跳轉不發聲。瀏覽器不支援音訊時仍可看畫面。舊版 HTML 請用原本的預警 JSONL 重新產生。
+
+有圖形桌面及支援視窗的 OpenCV 時，也可以執行 `python -m src.ui.display` 預覽同一段合成資料。畫面標記為 `SYNTHETIC DEMO`，不開啟鏡頭或載入權重。第 3 秒右側會顯示 `c1  Texting (right)  82.0%`。面板使用英文，`NO SAMPLE` 表示這筆缺少該路樣本，`UNKNOWN` 表示無法判讀，`CLEAR` 只表示該路計時歸零。
+
+## 接上雙鏡頭後先檢查取像
+
+在已安裝 OpenCV 和 NumPy 的電腦執行。以下假設正面為裝置 0、側面為裝置 1，請先對照實際位置並關閉占用鏡頭的程式。
+
+```sh
+python -m src.cameras --front 0 --side 1 --samples 60 --tolerance-ms 20
+```
+
+這會開啟兩支攝影機，取樣後釋放，不儲存畫面或載入模型。`both_readable` 是雙路可讀次數，`within_tolerance` 和 `over_tolerance` 分別統計時間差在上限內與超出上限的次數。回傳 0 只代表至少一組符合，1 表示沒有符合的組合，2 表示參數或裝置錯誤。請同時檢查比例與最大差值。
+
+這裡量的是主機完成兩次 `grab()` 的時間差，無法證明鏡頭同步曝光。實際動作仍要看同時段錄影。
+
+## 雙鏡頭推論試跑（提案）
+
+確認裝置編號後，準備分心推論環境、`ultralytics` 與兩份可信的本機權重。在靜止環境測試。以下取樣 60 次，時間及分數只供示範。
+
+```sh
+python -m src.live --front 0 --side 1 --samples 60 --tolerance-ms 20 --fatigue weights/best.pt --distraction weights/distraction-sam-dd-20261211.pt --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/live.jsonl
+python -m src.ui.warnings results/live.jsonl --output results/live.html
+```
+
+第一行開啟兩支鏡頭，每次取像後依序推論並輸出預警。時間從第一次正面取像起算。同次取像超出容許差時拆成兩筆，無樣本的通道保留 `null`。取像間隔也包含推論耗時，若超過 `--max-gap-ms` 就會重新計時。請檢查間隔後再解讀預警。
+
+**想在試跑後核對動作或重新調整門檻**，請在第一行末尾加上 `--monitor-output results/live-monitor.jsonl`。預設只寫預警。另存的觀測檔與預警逐列對應，含兩路取樣時間、眼嘴框座標與分數、側面動作與各類分數，不含影像。兩個檔案都要用不同的新檔名，請留在本機。額外寫檔耗時也會計入試跑。
+
+試跑結束後，用下列命令回放。要重現同一批預警，請沿用摘要中 `monitor_thresholds` 的四個門檻。也可以把同一份觀測檔交給[哈欠計次](#從正面觀測試算哈欠次數提案)，無須再開鏡頭。
+
+```sh
+python -m src.ui.warnings --monitor results/live-monitor.jsonl --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/live-actions.html
+```
+
+預設不開視窗。在 `src.live` 命令加上 `--display` 可開啟 `LIVE TRIAL` 面板，逐筆顯示正面閉眼與側面分心狀態，不顯示或儲存影像。側面卡片會列出當次動作代碼、英文名稱與分數，無須另存觀測。低於 `--min-score` 時仍可看到分類候選，面板標記 `UNKNOWN` 和 `LOW CONFIDENCE`，分心計時中斷。側面讀取失敗或只有正面樣本時，動作與分數會清空。
+
+按 Q、Esc 或關閉視窗會完成當次取樣並保留已選的輸出檔，超差拆成兩列時也會寫完第二列。無桌面環境請省略 `--display`。
+
+試跑也可單獨加 `--bell`。當標準錯誤連接互動終端機時，程式向終端機送出響鈴請求。實際聲音取決於終端機和系統設定。預設關閉，重新導向標準錯誤至檔案時也會保持靜音。摘要中的 `warning_starts` 分別統計閉眼與分心警示起點，`bell_requested` 記錄是否指定選項，`bell_requests` 是送出的請求次數，無法據此確認喇叭有出聲。
+
+試跑與網頁採用同一規則。每路進入 `warning` 時計一次，連續警示或缺少該路樣本不重複計數。兩路同一列開始只提示一次。`unknown`、`pending` 或 `clear` 之後再次觸發會重新計數。這項統計只代表狀態轉換，不能當作實際違規次數。
+
+結束摘要的 `samples` 是實際取樣次數，`both_valid` 是符合時間差且兩路可讀的組數，`rows` 是預警列數。無有效配對時回傳 1，保留紀錄供排查。程式出錯或 Ctrl+C 中斷會釋放鏡頭並移除未完成的輸出。尚未在實機量測速度或校準門檻。
+
+試跑結束後，查看標準錯誤輸出的最後一行 JSON，換機比對時一起保留命令與摘要。
+
+摘要中的 `display` 記錄是否開啟面板，`stopped_by_user` 表示透過視窗結束。顯示耗時也計入試跑時間，跨電腦比對請使用相同顯示設定。
+
+| 想確認的事 | 如何判讀 |
+| --- | --- |
+| 畫面取回後多久算出預警狀態？ | 分別看 `front.grab_to_decision_ms` 和 `side.grab_to_decision_ms`。每路從主機完成該次 `grab()` 算到該列預警狀態產生。共列時兩路共用結束時間，拆列時各自計時。 |
+| 為何預警無法持續累積？ | 分別看 `front`、`side`。每路依相鄰兩次取圖嘗試計算第 95 百分位 `p95_interval_ms` 與最大間隔 `max_interval_ms`，只有一次取樣時兩者為 `null`。`over_gap` 計算嚴格超過 `max_gap_ms` 的次數。讀取失敗仍計入間隔，另以 `readable` 核對可讀張數。 |
+| 兩路為何拆成兩列？ | `over_tolerance` 計算同次取像時間差超出上限的次數，含讀取失敗。這與單一路前後兩次的間隔分開計算。 |
+| 每秒處理多少組？ | `attempts_per_second` 與 `valid_pairs_per_second` 分別用取樣次數和有效配對數除以試跑秒數。計時涵蓋取像、首次及後續推論、預警與輸出，不含載入模型和開啟裝置。拆列不會使數值增加。 |
+
+延遲統計中的 `samples` 是該路可讀影格數。影格可讀但分數太低或未偵測到眼睛時仍計入，讀取失敗和另一側的占位列則略過。`p50`、`p95`、`max` 分別是中位數、第 95 百分位與最大值，單位為毫秒。沒有樣本時三者為 `null`。時間戳取整數毫秒，分位數可因插值而有小數。
+
+主機延遲包含解碼、首次及後續推論、預警運算和選用的觀測檔寫入。拆列時側面還會等正面那一列輸出和顯示。計時止於本列結果算出，無法據此推算從感測器曝光到螢幕顯示或喇叭出聲的時間。
+
+## 雙視角錄影回放（整合提案）
+
+準備同一位駕駛、同一時段的兩段授權錄影。先用 Python 和 OpenCV 檢查時間，無須權重，也不會寫出影像或推論檔。以下假設兩路起點相同，時間差上限 20 毫秒僅供示範。
+
+```sh
+python -m src.monitor --front results/front.mp4 --side results/side.mp4 --tolerance-ms 20 --check-sync
+```
+
+`front_max_gap_ms` 和 `side_max_gap_ms` 分別顯示各路相鄰可讀影格的最大間隔，少於兩幀時為 `null`。`max_abs_skew_ms` 只統計成功配對且兩邊皆可讀的最大絕對時間差。請一起看單路筆數，配對很少時差值仍可能很小。程式只核對錄影時間戳，實際動作是否同步仍需人工確認。
+
+若開頭對準、片尾卻逐漸錯開，選兩路都拍到、相隔較遠的兩個事件。依序輸入「事件一正面、事件一側面、事件二正面、事件二側面」的原片毫秒數。以下示範兩路時間差由 200 增至 300 毫秒。
+
+```sh
+python -m src.monitor --front results/front.mp4 --side results/side.mp4 --tolerance-ms 20 --sync-points-ms 1200 1000 61300 61000 --check-sync
+```
+
+兩點校時以正面為準，按兩個事件的時間跨度等比例換算整段側面時間，取到整數毫秒，再以較早的錄影起點為零。請保存摘要的 `sync_points_ms`，推論時沿用這四個數字。兩路事件都須依序落在各自錄影範圍內。若時間差固定，只用 `--side-offset-ms` 即可，兩個選項互斥。建議另找中間事件核對，遇到剪接、跳時或不規則漂移時請分段確認。
+
+確認校時後，用相同的時間參數加上兩份可信的本機權重執行推論。環境需含分心模組套件與 `ultralytics`。單獨執行分心模組無須安裝 YOLO。
+
+```sh
+python -m src.monitor --front results/front.mp4 --side results/side.mp4 --fatigue weights/best.pt --distraction weights/distraction-sam-dd-20261211.pt --tolerance-ms 20 --output results/monitor.jsonl
+```
+
+1. **先校時**。找兩路都拍到的同一事件。若拍手出現在正面第 1,200 毫秒、側面第 1,000 毫秒，加入 `--side-offset-ms 200`。側面較早開始則填負數。固定幀率影片若時間戳不可用，可各自指定 `--front-fps` 和 `--side-fps`。長錄影請在尾端再次檢查是否漂移。
+2. **核對配對**。程式按順序比較兩路最早尚未使用的影格，在上限內就配對，否則只輸出較早的一路。每幀最多使用一次。摘要的 `paired` 是時間配對筆數，`both_valid` 是配對且兩張都讀取成功的筆數。若後者為零，命令回傳 1，請檢查錄影和校時。
+3. **判讀資料**。每行以較早的校正時間作為 `timestamp_ms`，`skew_ms` 是側面減正面的毫秒差，未配對時為 `null`。`fatigue` 和 `distraction` 各自保留校正時間。未配對列用 `unpaired_view` 標明本次取樣來自 `front` 或 `side`。另一側用該行時間標記 `valid=false` 並清空結果。正面有效但無眼嘴框時 `detections=[]`，無法據此判定清醒。分心單路展示請繼續使用原本的回放命令。
+
+本工具只處理錄影。只有一個視角時，請單獨測試該視角的模組，避免把同一段錄影交給兩路。
+
+## 從雙路錄影試算預警（提案）
+
+用 Python 標準函式庫讀取上一步的 JSONL。以下數值只示範操作，尚未用實拍資料校準。
+
+```sh
+python -m src.warning.replay results/monitor.jsonl --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/warnings.jsonl
+python -m src.ui.warnings results/warnings.jsonl --output results/review.html
+```
+
+開啟 `results/review.html` 核對兩路觸發與解除。`warnings.jsonl` 和雙鏡頭試跑的 `live.jsonl` 只保留預警結果，無法還原當時的動作。
+
+若要對照側面動作、信心分數和預警門檻，直接讀取雙路觀測檔即可。頁面標示「本機回放」時，請另行確認資料來源和模型版本。
+
+```sh
+python -m src.ui.warnings --monitor results/monitor.jsonl --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/actions.html
+```
+
+「本幀動作」取自當筆側面分類。低於 `--min-score` 時仍顯示候選動作並標記「低信心」，該路顯示「無法判讀」並中斷計時。缺少樣本或分類無效時清空動作。每份觀測檔只可使用一種類別表，例如 State Farm 的 `c1` 是右手傳訊息，SAM-DD 的 `sam1` 是喝水。
+
+每列的 `closed_eye` 和 `distraction` 分別使用正面和側面的時間戳。各路只累積連續觀測，間隔超過 `--max-gap-ms` 就重新計時。正面只看達標的眼睛框，側面將同一類別表中所有非正常駕駛動作合併計時。下方的哈欠計次可獨立執行。
+
+| 輸出 | 介面如何解讀 |
+| --- | --- |
+| `pending` → `warning` | 正在累積 → 持續時間達到該路門檻。兩路可同時觸發 |
+| `clear` | 觀測到睜眼或正常駕駛，立即清除該路計時 |
+| `unknown` | 讀取失敗、低信心、沒有眼睛框或睜閉眼結果矛盾。中斷該路計時，不能顯示為正常 |
+| 通道為 `null` | 這筆只有另一路的觀測。不要複製上一幀或據此解除警示，下一筆以該路實際間隔判斷 |
+
+沒有錄影也可用 `python -m unittest discover -s tests -p "test_warning.py"` 重播合成案例。
+
+### 回查分心持續時間與警示起點
+
+要確認低頭誤判有沒有持續到觸發警示，可用同一組門檻分析 `monitor.jsonl` 或 `live-monitor.jsonl`，再按側面時間回看錄影。以下門檻僅供試跑。
+
+```sh
+python -m src.warning.episodes results/monitor.jsonl --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/episodes.json
+```
+
+報告保留門檻、觸發段數 `warning_count` 和所有分心候選段 `episodes`。若整份檔案都沒有達到信心門檻的有效側面取樣，程式會報錯。每段的 `start_ms` 到 `last_ms` 是首次至末次達標取樣，`duration_ms` 只計這段時間。動作切換記在 `actions`，沿用同一個計時器。`warning_ms` 是首次觸發的側面影格時間，未觸發時為 `null`。
+
+`end_reason` 區分正常駕駛（`clear`）、低信心（`low_confidence`）、讀取無效（`unreadable`）和錄影結束（`end_of_stream`）。若下一個側面樣本 `next_sample_ms` 與上一筆相隔過久，優先標記 `gap`。只有正面取樣的列不影響側面計時。請對照原片確認是否誤報，單張圖片無法判斷持續時間。
+
+### 用人工標註核對分心警示
+
+先看側面原片，獨立標出確定正常或分心的時段，遮擋及看不清楚的時段留空。使用 `distraction.timestamp_ms` 的校正時間。只用固定偏移時，原片時間加上 `max(0, side_offset_ms)`。例如偏移量為 200 毫秒，側面原片第 800 毫秒對應標註第 1,000 毫秒。
+
+使用兩點校時時，摘要的 `side_offset_ms` 只代表起點差。請用同一組 `sync_points_ms` 換算每段標註的起點與終點。沿用上例，側面原片的 31,000 毫秒會換算為 31,250 毫秒。
+
+```sh
+python -c "from src.monitor import RecordingClock; print(RecordingClock(sync_points_ms=(1200,1000,61300,61000)).side_ms(31000))"
+```
+
+用 `(Get-FileHash results/monitor.jsonl -Algorithm SHA256).Hash` 取得觀測檔雜湊。將下方合成範例的雜湊和時段換成實際值，存成 UTF-8 的 `results/side-labels.json`。每段含起點、不含終點，按時間排序且不可重疊。觀測檔與標註檔一起留在本機，檔案內容或換行變動都會影響雜湊。
+
+```json
+{
+  "monitor_sha256": "填入對應觀測檔的 SHA-256",
+  "intervals": [
+    {"start_ms": 1000, "end_ms": 4000, "state": "normal"},
+    {"start_ms": 5000, "end_ms": 9000, "state": "distracted"}
+  ]
+}
+```
+
+```sh
+python -m src.warning.episodes results/monitor.jsonl --annotations results/side-labels.json --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/episodes-reviewed.json
+```
+
+`review.counts` 只統計已觸發的分心警示。從 `start_ms` 到首次 `warning_ms`（含當下）全程標為正常才算誤報（`false_alarm`），全程分心則有標註支持（`supported`）。標註缺漏或狀態轉換都列為待確認（`unverified`）。已觸發的區段才有 `verdict` 欄位。這項核對只判斷分心警示，無法衡量漏報或確認動作類別是否正確。
+
+要逐筆回看，將同一份觀測檔、標註和門檻交給回放頁。程式會核對雜湊，可直接產生 HTML，無須先產生區段報告。
+
+```sh
+python -m src.ui.warnings --monitor results/monitor.jsonl --annotations results/side-labels.json --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/reviewed.html
+```
+
+開啟 `results/reviewed.html`，在「分心警示核對」篩選誤報、有標註支持或待確認。點「起點」或「首次警示」會暫停在對應的側面取樣。主時間顯示兩路中較早的時間，核對原片請看側面卡片。頁面只在首次警示那一筆顯示判讀結果。未提供 `--annotations` 時不顯示核對區。
+
+## 從正面觀測試算哈欠次數（提案）
+
+使用錄影回放的 `monitor.jsonl`，或把下方輸入換成雙鏡頭試跑另存的 `results/live-monitor.jsonl`。預警檔 `warnings.jsonl` 和 `live.jsonl` 沒有眼嘴框。以下數值只示範操作，尚未用實拍校準。
+
+```sh
+python -m src.warning.yawns results/monitor.jsonl --min-yawn-ms 500 --separation-ms 400 --max-gap-ms 150 --window-ms 2500 --min-count 2 --min-score 0.7 --output results/yawns.jsonl
+```
+
+若要在同一頁對照哈欠、閉眼與側面動作，可直接讀雙路觀測檔。下列命令與上方計次使用相同門檻。網頁中的三項判斷共用 `--max-gap-ms` 和 `--min-score`。省略四個哈欠參數就會隱藏計次。
+
+```sh
+python -m src.ui.warnings --monitor results/monitor.jsonl --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 150 --min-score 0.7 --min-yawn-ms 500 --separation-ms 400 --window-ms 2500 --min-count 2 --output results/review-yawns.html
+```
+
+1. 只依正面取樣時間計算。只有側面樣本時，獨立計次檔略過該列，回放頁面顯示「無正面樣本」並清空本筆顯示。達標的 `yawning` 框連續出現 500 毫秒才記一筆 `new_event=true`。同幀多框或連續出現都只算一次。
+2. 模型沒有「嘴巴閉合」類別。此提案以連續 400 毫秒有達標眼睛框、且完全沒有哈欠框作為兩次事件的分隔。空畫面、未檢出或哈欠框全低於門檻時標為 `unknown`。遇到這些狀況或取樣間隔超過 150 毫秒就重新計時，仍須符合分隔條件才會計入下一次哈欠。
+3. 每筆 `count` 統計最近 2,500 毫秒達標的候選事件，剛好滿 2,500 毫秒的舊事件移出。`frequent=true` 代表視窗內至少兩次，即使當下無法判讀也可能成立。目前只供比對，未接警示音或判定整體疲勞。
+
+## 單獨展示分心分類
+
+在專案根目錄執行下列命令，用瀏覽器開啟產生的 `results/example.html`。只需要 Python 標準函式庫。
+
+```sh
+python -m src.distraction.demo --output results/example.html
+```
+
+按兩次「下一筆」，依序查看正常駕駛、右手傳訊息和影像不可用。這[三筆合成範例](docs/distraction-examples.json)供預警和介面測試交接，缺幀時會清空分類。已有權重與錄影時，可改用[自己的回放紀錄展示](docs/distraction.md#課程展示)。
+
+要訓練、推論或換電腦，請看[分心辨識指南](docs/distraction.md)。要調整共用欄位，請一起更新範例和對應測試，並在交接註明受影響的模組。
 
 ## 本機資料配置
 
