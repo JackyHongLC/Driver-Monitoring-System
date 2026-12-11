@@ -20,11 +20,24 @@
 
 兩個模型看不同角度。正面要看清眼睛與嘴巴，側面要能辨識手部與上半身動作。兩路各自推論，再把時間相近的結果交給預警模組。單一視角只驗證對應功能，避免用另一側的影像補缺幀。
 
-**側拍分心模型**已隨本分支提供 [MobileNetV3-Small 推論權重](weights/distraction-sam-dd-20261211.pt)。依[權重說明](docs/distraction.md#已訓練的側拍權重)核對雜湊後，將下方試跑命令的分心參數改為 `--distraction weights/distraction-sam-dd-20261211.pt`。正面仍需自行準備 YOLO 權重。
+## 換機後核對雙路權重
+
+| 角度與參數 | 模型 | 範例路徑與來源 |
+| --- | --- | --- |
+| 正面 `--fatigue` | YOLOv8n 眼嘴偵測 | `weights/best.pt`，請自行準備可信且獲授權的本機副本。參考版本為 `feature/fatigue` 的 `ddbda15` 中的 `results/best.pt` |
+| 側面 `--distraction` | MobileNetV3-Small 分心分類 | [weights/distraction-sam-dd-20261211.pt](weights/distraction-sam-dd-20261211.pt)，本分支 `7a213d8` 的 [SAM-DD 推論權重](docs/distraction.md#已訓練的側拍權重) |
+
+兩個訓練程式都可能產生 `best.pt`。在專案根目錄用 [check_weights](src/check_weights.py) 按 SHA-256 核對內容，可只指定其中一路。這個命令不載入模型、不開鏡頭，只需要 Python 標準函式庫。
+
+```sh
+python -S -m src.check_weights --fatigue weights/best.pt --distraction weights/distraction-sam-dd-20261211.pt
+```
+
+符合參考版本時回傳 0 並列出模型與雜湊。檔案缺失、重複、放錯或版本不符時回傳 2。雙路錄影與即時推論也會在載入前攔下兩份內容相同的 `.pt` 或放錯位置的參考權重，其他自訓權重仍可使用，請自行確認來源和版本。
 
 [Val 獨立評估](docs/distraction.md#val-獨立評估)的側拍單幀準確率為 80.33%，正常駕駛單幀誤報率為 10.50%。最常見的誤報是低頭。可在 [Tester 選模驗證組](docs/distraction.md#tester-分心計時前的單幀分析)檢查哪些分類會進入分心計時，再用實拍核對持續時間和警示次數。
 
-**換機後使用側面 ONNX**，先依[分心辨識指南](docs/distraction.md#用錄影測試分心分類)核對模型和同名清單。下方 `src.monitor` 與 `src.live` 範例可將 `--distraction weights/distraction.pt` 換成 `--distraction weights/best.onnx`，並把 `best.onnx.json` 放在同一目錄。預警和回放檔格式不變。
+**換機後使用側面 ONNX**，先依[分心辨識指南](docs/distraction.md#用錄影測試分心分類)核對模型和同名清單。下方 `src.monitor` 與 `src.live` 範例可改用 `--distraction weights/best.onnx`，並把 `best.onnx.json` 放在同一目錄。預警和回放檔格式不變。
 
 **在 Jetson 試用側面 TensorRT**，先在目標板建置引擎，用 [`--with-python` 比對 ONNX、trtexec 與 Python](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)，再按[板端推論步驟](docs/distraction.md#10-用板端引擎試跑側面分心分類)測試。兩個入口都可改用 `--distraction results/orin-run-01/model.engine`。正面仍使用獨立的眼嘴模型。
 
@@ -61,7 +74,7 @@ python -m src.cameras --front 0 --side 1 --samples 60 --tolerance-ms 20
 確認裝置編號後，準備分心推論環境、`ultralytics` 與兩份可信的本機權重。在靜止環境測試。以下取樣 60 次，時間及分數只供示範。
 
 ```sh
-python -m src.live --front 0 --side 1 --samples 60 --tolerance-ms 20 --fatigue weights/fatigue.pt --distraction weights/distraction.pt --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/live.jsonl
+python -m src.live --front 0 --side 1 --samples 60 --tolerance-ms 20 --fatigue weights/best.pt --distraction weights/distraction-sam-dd-20261211.pt --eye-ms 1000 --distraction-ms 2000 --max-gap-ms 250 --min-score 0.7 --output results/live.jsonl
 python -m src.ui.warnings results/live.jsonl --output results/live.html
 ```
 
@@ -121,7 +134,7 @@ python -m src.monitor --front results/front.mp4 --side results/side.mp4 --tolera
 確認校時後，用相同的時間參數加上兩份可信的本機權重執行推論。環境需含分心模組套件與 `ultralytics`。單獨執行分心模組無須安裝 YOLO。
 
 ```sh
-python -m src.monitor --front results/front.mp4 --side results/side.mp4 --fatigue weights/fatigue.pt --distraction weights/distraction.pt --tolerance-ms 20 --output results/monitor.jsonl
+python -m src.monitor --front results/front.mp4 --side results/side.mp4 --fatigue weights/best.pt --distraction weights/distraction-sam-dd-20261211.pt --tolerance-ms 20 --output results/monitor.jsonl
 ```
 
 1. **先校時**。找兩路都拍到的同一事件。若拍手出現在正面第 1,200 毫秒、側面第 1,000 毫秒，加入 `--side-offset-ms 200`。側面較早開始則填負數。固定幀率影片若時間戳不可用，可各自指定 `--front-fps` 和 `--side-fps`。長錄影請在尾端再次檢查是否漂移。

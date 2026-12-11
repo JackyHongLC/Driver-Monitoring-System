@@ -8,6 +8,7 @@ from pathlib import Path
 
 import cv2
 
+from .check_weights import check_weights
 from .video import frames
 
 
@@ -15,6 +16,9 @@ def load_predictors(fatigue, distraction):
     """Load local weights once for either live acquisition or playback."""
     if not fatigue.is_file() or not distraction.is_file() or fatigue.samefile(distraction):
         raise ValueError("請指定兩份不同且可信的本機權重")
+    # Side exports already have their own digest and interface checks.
+    side_export = distraction.suffix.lower() in (".onnx", ".engine")
+    check_weights(fatigue=fatigue, distraction=None if side_export else distraction, require_known=False)
     from .distraction.model import load_inference_model, predict_frame
     from .fatigue.adapter import predict_frame as predict_face
 

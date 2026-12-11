@@ -12,6 +12,7 @@ import torch
 import torchvision
 from torch.utils.data import DataLoader
 
+from src.check_weights import SAM_DD_SHA as WEIGHTS_SHA
 from src.distraction.model import PROFILES, model_from_checkpoint
 from training.prepare_sam_dd import frame_key, side_groups, thumbnails
 from training.state_farm import DriverImages, check_split, open_data
@@ -19,7 +20,6 @@ from training.train_distraction import run_epoch
 
 
 WEIGHTS = Path("weights/distraction-sam-dd-20261211.pt")
-WEIGHTS_SHA = "255c62b6a791eb20feee79e08cbaf5177d0393f94c6b776e866c0a9b6b071d50"
 TESTER_SHA = "e7904b3fbf0defa329100885c1181b079024a81b1b5a8f054badca454357db23"
 
 

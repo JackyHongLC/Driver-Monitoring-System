@@ -26,11 +26,12 @@ git rev-parse HEAD
 
 [distraction-sam-dd-20261211.pt](../weights/distraction-sam-dd-20261211.pt) 是使用 SAM-DD 側拍影像訓練的 MobileNetV3-Small，供課程研究使用。檔案含模型參數、類別表名稱、代碼與中文標籤。原始訓練檔 `best.pt` 另留本機，只有原始檔能用下方的 `training.evaluate_distraction` 重建訓練分割。
 
-在專案根目錄核對 SHA-256，再把範例路徑換成自己的側拍影像。
+在專案根目錄核對 SHA-256，再把範例路徑換成自己的側拍影像。正面 YOLO 的 `best.pt` 可依[雙路權重說明](../README.md#換機後核對雙路權重)一同檢查。
 
 ```powershell
 $model = 'weights/distraction-sam-dd-20261211.pt'
-if ((Get-FileHash $model -Algorithm SHA256).Hash -ne '255c62b6a791eb20feee79e08cbaf5177d0393f94c6b776e866c0a9b6b071d50') { throw '權重雜湊不符' }
+python -S -m src.check_weights --distraction $model
+if ($LASTEXITCODE -ne 0) { throw '請核對分心權重版本' }
 python -m src.distraction $model 'data/side.jpg'
 ```
 
