@@ -15,14 +15,14 @@ TITLE = "Driver Monitor"
 def window(enabled, *, example=False):
     """Yield a warning consumer. A false return requests a clean stop."""
     if not enabled:
-        yield lambda warning, *, action=None: True
+        yield lambda warning, **fields: True
         return
     if sys.platform.startswith("linux") and not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")):
         raise RuntimeError("找不到圖形桌面，請移除 --display 並使用離線回放")
     cv2.namedWindow(TITLE, cv2.WINDOW_AUTOSIZE)
     try:
-        def show(warning, wait_ms=1, *, action=None):
-            cv2.imshow(TITLE, render_panel(warning, example=example, action=action))
+        def show(warning, wait_ms=1, **fields):
+            cv2.imshow(TITLE, render_panel(warning, example=example, **fields))
             key = cv2.waitKey(wait_ms) & 0xff
             if key in (27, ord("q"), ord("Q")):
                 return False
@@ -40,13 +40,13 @@ def window(enabled, *, example=False):
 
 def main():
     from ..warning.replay import preview
-    from .warnings import EXAMPLE_THRESHOLDS, example_observations, split_actions
+    from .warnings import EXAMPLE_THRESHOLDS, EXAMPLE_YAWNS, example_observations, split_display
 
     try:
-        rows, actions = split_actions(example_observations())
+        rows, fields = split_display(example_observations(), EXAMPLE_THRESHOLDS, EXAMPLE_YAWNS)
         with window(True, example=True) as show:
-            for warning, action in zip(preview(rows, **EXAMPLE_THRESHOLDS), actions, strict=True):
-                if not show(warning, 500, action=action):
+            for warning, item in zip(preview(rows, **EXAMPLE_THRESHOLDS), fields, strict=True):
+                if not show(warning, 500, **item):
                     break
     except (RuntimeError, cv2.error) as error:
         raise SystemExit(f"無法顯示預警視窗，請確認桌面與 OpenCV 視窗支援。{error}") from error

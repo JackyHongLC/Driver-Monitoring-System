@@ -30,8 +30,8 @@
 | 疲勞偵測 `src/fatigue/` | 整合分支收錄[眼嘴訓練與獨立試跑](README.md#單獨測正面鏡頭或訓練眼嘴模型)，雙路使用單幀轉接 | 用有標註的同步實拍核對眼嘴框、缺幀與預警 |
 | 分心分類 `src/distraction/` | 已提供 [SAM-DD 側拍推論權重](docs/distraction.md#已訓練的側拍權重)，可用 [Tester 分析](docs/distraction.md#tester-分心計時前的單幀分析)核對進入分心計時的單幀訊號 | 用實拍比對低頭誤判、右手傳訊息漏判及預警時間 |
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可分路計時、[回查側面動作](README.md#回查分心持續時間與警示起點)及[比對人工標註](README.md#用人工標註核對分心警示) | 以同步實拍及獨立標註核對誤報與未確認片段 |
-| 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | [離線計次提案](README.md#從正面觀測試算哈欠次數提案)支援獨立輸出與雙路回放，未接入警示音 | 與疲勞模組核對實拍遮擋及分隔條件 |
-| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可對照動作、分數與預警。回放可看哈欠候選，並依[人工標註](README.md#用人工標註核對分心警示)篩選及定位分心警示 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
+| 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | 即時面板與回放共用[哈欠候選計次](README.md#從正面觀測試算哈欠次數提案)，只供對照 | 用實拍核對遮擋及分隔條件 |
+| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可看動作、分數和哈欠候選。回放支援警示統計、跳轉和[人工標註篩選](README.md#用人工標註核對分心警示) | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
 | 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測。[匯出](docs/distraction.md#3-單張推論與匯出)比對失敗會保留原檔。[引擎三方比對](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)僅經模擬 | 核對低對比畫面的數值差異，待 [Jetson 量測](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) |
 
 ## 跨模組約定
@@ -329,3 +329,7 @@
 
 - 基於 `main e8b6a05`，沿用分心分支 `10ca711`，將疲勞分支 `ddbda15` 的兩個程式整理為本機資料訓練與獨立正面攝影機入口。未引入疲勞分支的歷史、本機 YAML、驗證圖或權重。分心推論檔沿用原本的 Git 物件。
 - 在專案根目錄執行 `python -m unittest discover -s tests -p "test_*fatigue*.py"` 可重跑正面相關測試。另以兩份正式權重在 Windows CPU 跑兩路不同合成畫面，分別測試正面缺幀、側面缺幀及恢復；正面沒有偵測框。未開鏡頭、未重訓，待同步實拍、Jetson 和 PR 審查。
+
+### 2026-12-19｜即時面板與回放｜PR #1
+
+即時面板可選擇顯示哈欠候選，回放可查看兩路警示次數並跳到觸發時刻。Windows 執行 `python -m unittest discover -s tests` 通過 225 項，Chrome 以合成資料測過桌機和手機版面。待雙鏡頭實拍與 Jetson 實測。

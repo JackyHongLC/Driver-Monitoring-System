@@ -38,6 +38,15 @@ def example_rows():
     return list(preview(example_observations(), **EXAMPLE_THRESHOLDS))
 
 
+def yawn_options(args):
+    options = {key: getattr(args, key) for key in EXAMPLE_YAWNS if getattr(args, key) is not None}
+    if not options:
+        return None
+    if options.keys() != EXAMPLE_YAWNS.keys() or min(options.values()) <= 0:
+        raise ValueError("哈欠計次須同時指定正整數 --min-yawn-ms、--separation-ms、--window-ms、--min-count")
+    return options
+
+
 def split_actions(rows):
     """Consume one action after preview validates each observation, even on split pairs."""
     def current(row):
@@ -48,6 +57,18 @@ def split_actions(rows):
 
     inputs, originals = tee(rows)
     return inputs, map(current, originals)
+
+
+def split_display(rows, thresholds, yawn_thresholds=None):
+    """Consume one set of display fields per validated row, including split pairs."""
+    inputs, actions = split_actions(rows)
+    if yawn_thresholds is None:
+        return inputs, (dict(action=action) for action in actions)
+    inputs, front_inputs = tee(inputs)
+    events = analyze(front_inputs, **yawn_thresholds, max_gap_ms=thresholds["max_gap_ms"],
+                     min_score=thresholds["min_score"], aligned=True)
+    return inputs, (dict(action=action, yawn=event, yawn_window_ms=yawn_thresholds["window_ms"])
+                    for action, event in zip(actions, events, strict=True))
 
 
 def milliseconds(value):
@@ -97,12 +118,13 @@ def validated(rows):
 
 def _write_page(clean, output, *, example, annotations=None, monitor_sha256=None, **details):
     tracker = WarningOnsets()
-    starts, events = [], []
+    starts, start_channels, events = [], [], []
     start_index = None
     for i, row in enumerate(clean):
         started = tracker.update(row)
         if started:
             starts.append(i)
+            start_channels.append(started)
         side = row["distraction"]
         if annotations is None or side is None:
             continue
@@ -117,7 +139,8 @@ def _write_page(clean, output, *, example, annotations=None, monitor_sha256=None
             raise ValueError("沒有達到信心門檻的有效側面取樣")
         result = review_file(events, monitor_sha256, annotations)
         details["review"] = dict(counts=result["counts"], events=events)
-    data = dict(example=example, rows=clean, starts=starts, **details)
+    data = dict(example=example, rows=clean, starts=starts, start_channels=start_channels,
+                warning_counts=tracker.counts, **details)
     template = Path(__file__).with_name("warnings.html").read_text(encoding="utf-8")
     payload = json.dumps(data, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -133,20 +156,17 @@ def render_monitor(source, output, *, eye_ms, distraction_ms, max_gap_ms, min_sc
     digest = hashlib.sha256() if annotations is not None else None
     # Advance all consumers together so the source is read once, even for a split camera pair.
     source_rows = example_observations() if source is None else observations(source, digest=digest)
-    inputs, candidates = split_actions(source_rows)
+    inputs, fields = split_display(source_rows, thresholds, yawn_thresholds)
     details = {}
     if yawn_thresholds is not None:
-        inputs, front_inputs = tee(inputs)
-        events = analyze(front_inputs, **yawn_thresholds, max_gap_ms=max_gap_ms,
-                         min_score=min_score, aligned=True)
         details = dict(yawn_thresholds=yawn_thresholds, yawns=[])
     warnings = validated(preview(inputs, **thresholds))
     clean, actions = [], []
-    for warning, action in zip(warnings, candidates, strict=True):
+    for warning, item in zip(warnings, fields, strict=True):
         clean.append(warning)
-        actions.append(action)
+        actions.append(item["action"])
         if yawn_thresholds is not None:
-            details["yawns"].append(next(events))
+            details["yawns"].append(item["yawn"])
     _write_page(clean, output, example=source is None, actions=actions, thresholds=thresholds,
                 annotations=annotations, monitor_sha256=digest.hexdigest() if digest else None, **details)
 
@@ -169,16 +189,16 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="New local HTML file")
     args = parser.parse_args()
     thresholds = {key: getattr(args, key) for key in EXAMPLE_THRESHOLDS}
-    yawns = {key: getattr(args, key) for key in EXAMPLE_YAWNS if getattr(args, key) is not None}
     if args.annotations is not None and args.monitor is None:
         parser.error("人工標註須搭配 --monitor")
-    if yawns and (args.monitor is None or yawns.keys() != EXAMPLE_YAWNS.keys()):
-        parser.error("哈欠計次須搭配 --monitor 並指定 --min-yawn-ms、--separation-ms、--window-ms、--min-count")
     try:
+        yawns = yawn_options(args)
+        if yawns and args.monitor is None:
+            parser.error("哈欠計次須搭配 --monitor")
         if args.monitor is not None:
             if args.source is not None or None in thresholds.values():
                 parser.error("--monitor 須單獨使用並指定 --eye-ms、--distraction-ms、--max-gap-ms、--min-score")
-            render_monitor(args.monitor, args.output, **thresholds, yawn_thresholds=yawns or None,
+            render_monitor(args.monitor, args.output, **thresholds, yawn_thresholds=yawns,
                            annotations=args.annotations)
         else:
             if any(value is not None for value in thresholds.values()):

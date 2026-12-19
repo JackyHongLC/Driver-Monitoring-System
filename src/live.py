@@ -12,9 +12,10 @@ import numpy as np
 from .cameras import check_sampling, open_pair, read_pair
 from .monitor import load_predictors, observe
 from .ui.display import window
-from .ui.warnings import split_actions
+from .ui.warnings import split_display, yawn_options
 from .warning.onsets import WarningOnsets
 from .warning.replay import add_thresholds, preview, validate_thresholds
+from .warning.yawns import add_yawn_thresholds
 
 
 def latency_summary(delays):
@@ -131,6 +132,8 @@ def main():
                         help="Side-view checkpoint, ONNX or local TensorRT engine with manifest")
     parser.add_argument("--monitor-output", type=Path, help="Also save dual-view observation JSONL for replay.")
     add_thresholds(parser)
+    add_yawn_thresholds(parser.add_argument_group("Optional yawn count with --display (provide all four)"),
+                        required=False)
     parser.add_argument("--display", action="store_true", help="Show warnings and side actions. Press Q or Esc to finish.")
     parser.add_argument("--bell", action="store_true", help="Request a terminal bell on each new warning row.")
     args = parser.parse_args()
@@ -139,6 +142,9 @@ def main():
     try:
         check_sampling(args.samples, args.tolerance_ms)
         validate_thresholds(**thresholds)
+        yawns = yawn_options(args)
+        if yawns and not args.display:
+            raise ValueError("即時哈欠計次須搭配 --display")
         if args.monitor_output is not None and args.monitor_output.resolve() == args.output.resolve():
             raise ValueError("預警與雙路觀測須指定不同的輸出檔")
         for path in (args.output, args.monitor_output):
@@ -153,7 +159,7 @@ def main():
                 if monitor is not None:
                     capture = record_observations(capture, monitor)
                 if args.display:
-                    capture, actions = split_actions(capture)
+                    capture, fields = split_display(capture, thresholds, yawns)
                 rows = 0
                 stop = False
                 onsets = WarningOnsets()
@@ -170,7 +176,7 @@ def main():
                         print("\a", end="", file=sys.stderr, flush=True)
                         bell_requests += 1
                     if args.display and not stop:
-                        stop = not show(warning, action=next(actions))
+                        stop = not show(warning, **next(fields))
                     # The side row finishes a split attempt. Save it before closing.
                     if stop and warning["distraction"] is not None:
                         break
@@ -179,6 +185,8 @@ def main():
                                bell_requested=args.bell, bell_requests=bell_requests)
                 if monitor is not None:
                     summary["monitor_thresholds"] = thresholds
+                if yawns:
+                    summary["yawn_thresholds"] = yawns
     except (ImportError, OSError, ValueError, RuntimeError, KeyError, cv2.error) as error:
         parser.error(str(error))
     if bell_requests:

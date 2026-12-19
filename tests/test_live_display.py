@@ -60,8 +60,19 @@ class LiveDisplayTest(unittest.TestCase):
         self.assertEqual(self.gui["imshow"].call_count, 2)
         panel = self.gui["imshow"].call_args.args[1]
         action = dict(class_id="c0", label="正常駕駛", confidence=.91)
-        np.testing.assert_array_equal(panel, render_panel(self.rows[1], example=True, action=action))
+        yawn = dict(count=0, state="pending", frequent=False)
+        np.testing.assert_array_equal(panel, render_panel(self.rows[1], example=True, action=action,
+                                                         yawn=yawn, yawn_window_ms=4000))
         self.gui["destroyWindow"].assert_called_once()
+
+    def test_yawn_count_keeps_history_when_unknown_but_clears_on_side_only_row(self):
+        event = dict(count=1, state="unknown", frequent=False)
+        with patch.object(cv2, "putText", wraps=cv2.putText) as draw:
+            render_panel(self.rows[10], yawn=event, yawn_window_ms=4000)
+            self.assertIn("Yawn candidates: 1 in 4s   Unknown", [c.args[1] for c in draw.call_args_list])
+        missing = dict(self.rows[10], closed_eye=None)
+        np.testing.assert_array_equal(render_panel(missing, yawn=event, yawn_window_ms=4000),
+                                      render_panel(missing))
 
     def test_side_card_uses_profile_label_and_keeps_low_confidence_unknown(self):
         labels = {label for _, names in PROFILES.values() for label in names}

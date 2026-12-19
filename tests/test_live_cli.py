@@ -267,7 +267,48 @@ class LiveCLITest(unittest.TestCase):
         self.assertEqual([r["distraction"]["state"] for r in rows], ["pending", "pending", "warning"])
         page = self.output.with_suffix(".html")
         render(self.output, page)
-        self.assertEqual(embedded(page), {"example": False, "rows": rows, "starts": [1, 2]})
+        self.assertEqual(embedded(page), {
+            "example": False, "rows": rows, "starts": [1, 2],
+            "start_channels": [["closed_eye"], ["distraction"]],
+            "warning_counts": {"closed_eye": 1, "distraction": 1},
+        })
+
+    def test_live_yawns_match_replay_across_split_and_missing_frames(self):
+        limits = dict(min_yawn_ms=100, separation_ms=100, window_ms=1000, min_count=1)
+        eyes, action = self.load.return_value
+
+        def yawning(frame, time):
+            face = eyes(frame, time)
+            if frame is not None:
+                face["detections"].append(dict(label="yawning", confidence=.95))
+            return face
+
+        self.load.return_value = (yawning, action)
+        self.read.side_effect = [((9000, self.face), (9010, self.body)),
+                                 ((9100, self.face), (9111, self.body)),
+                                 ((9200, None), (9210, self.body))]
+        with patch.object(live, "window") as window:
+            show = window.return_value.__enter__.return_value
+            show.return_value = True
+            self.assertEqual(self.cli(display=True, monitor_output=self.monitor, **limits), 0)
+        self.assertEqual(self.read.call_count, 3)
+        self.assertEqual(json.loads(self.stderr.getvalue())["yawn_thresholds"], limits)
+        page = self.monitor.with_suffix(".html")
+        render_monitor(self.monitor, page, **THRESHOLDS, yawn_thresholds=limits)
+        data = embedded(page)
+        events = [c.kwargs["yawn"] for c in show.call_args_list]
+        self.assertEqual(events, data["yawns"])
+        self.assertEqual([e and e["state"] for e in events], ["pending", "counted", None, "unknown"])
+        self.assertEqual(events[-1]["count"], 1)
+        self.assertEqual(data["rows"], list(observations(self.output)))
+
+    def test_yawn_flags_require_display_and_all_positive_values_before_capture(self):
+        limits = dict(min_yawn_ms=100, separation_ms=100, window_ms=1000, min_count=1)
+        for options in (limits, dict(display=True, min_count=1), dict(limits, display=True, window_ms=0)):
+            with self.subTest(options=options), self.assertRaises(SystemExit):
+                self.cli(**options)
+        self.load.assert_not_called()
+        self.open.assert_not_called()
 
     def test_monitor_round_trip_to_warnings_actions_and_yawns(self):
         eyes, action = self.load.return_value

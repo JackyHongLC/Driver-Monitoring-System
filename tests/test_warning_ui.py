@@ -30,6 +30,8 @@ class WarningUITest(unittest.TestCase):
         self.assertIs(payload["example"], True)
         self.assertEqual(payload["rows"], example_rows())
         self.assertEqual(payload["starts"], [5, 6])
+        self.assertEqual(payload["start_channels"], [["closed_eye"], ["distraction"]])
+        self.assertEqual(payload["warning_counts"], {"closed_eye": 1, "distraction": 1})
         states = [tuple(row[key]["state"] if row[key] is not None else None
                         for key in ("closed_eye", "distraction")) for row in payload["rows"]]
         warning = states.index(("warning", "warning"))
@@ -70,7 +72,10 @@ class WarningUITest(unittest.TestCase):
         self.assertIsNone(warnings[3]["closed_eye"])
         self.source.write_text("\n".join(map(json.dumps, warnings)), encoding="utf-8")
         render(self.source, self.output)
-        self.assertEqual(embedded(self.output)["starts"], [1])
+        data = embedded(self.output)
+        self.assertEqual(data["starts"], [1])
+        self.assertEqual(data["start_channels"], [["closed_eye", "distraction"]])
+        self.assertEqual(data["warning_counts"], {"closed_eye": 1, "distraction": 1})
 
     def test_invalid_rows_never_publish_html(self):
         rows = example_rows()
