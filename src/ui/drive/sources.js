@@ -123,11 +123,11 @@ class Capture {
       else if (performance.now() - last.at > 150) return null;
     }
     const c = this.canvas;
-    const scale = Math.min(1,960/Math.max(v.videoWidth,v.videoHeight));
+    const scale = Math.min(1,640/Math.max(v.videoWidth,v.videoHeight));
     c.width = Math.round(v.videoWidth*scale);
     c.height = Math.round(v.videoHeight*scale);
     c.getContext('2d').drawImage(v,0,0,c.width,c.height);
-    return c.toDataURL('image/jpeg',.85).split(',')[1];
+    return c.toDataURL('image/jpeg',.72).split(',')[1];
   }
 
   async run(onResult,onStop) {
@@ -160,7 +160,7 @@ class Capture {
         if (signal.aborted) return;
         onResult(result,ms);
         this.position += 100;
-        const wait = (this.files ? 100 : 45) - (performance.now()-time);
+        const wait = (this.files ? 100 : 15) - (performance.now()-time);
         if (wait > 0) await new Promise(resolve => setTimeout(resolve,wait));
       }
     } catch {

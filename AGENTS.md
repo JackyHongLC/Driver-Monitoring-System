@@ -357,3 +357,10 @@
 - 驗證：Windows、Python 3.12、PyTorch 2.7.1+cu128、Ultralytics 8.4.250 執行 `python -m unittest discover -s tests`，238 項通過（含新增 8 項 `test_yolo_pose.py`）；`test_train_fatigue.py` 未測，因本機環境未安裝 `PyYAML`。以雙 Logitech C270 實測 `src.dashboard --distraction-backend yolo-pose --min-score 0.38 --min-yawn-ms 350 --separation-ms 300 --yawn-count 1 --max-gap-ms 600` 驗證閉眼、哈欠與側面分心。
 - Jetson 實機紀錄：於 Jetson Orin Nano Super 4GB（`p3767-0005`、L4T R36.4.3、CUDA 12.6、TensorRT 10.7.0、`MAXN_SUPER`）完成側面 TensorRT FP16 引擎建置與驗收——三方比對 4/4 最高分類一致（Python TRT vs `trtexec` 機率最大差 `8.83e-7`），單引擎測速 `892.55 FPS`（`latencyMs` P50 `1.18 ms`）；雙 C270 實跑 `src.live`（`best.pt`＋側面 TRT 引擎）40/40 有效配對、`grab_to_decision_ms` P50 `98.5 ms`；另實測同時載入 `best.pt`＋`yolo11n.pt`＋`yolo11n-pose.pt`（PyTorch FP16）共佔用系統 RAM 約 1,385 MiB（剩餘 ~879 MiB）、30 輪平均 `83.0 ms`（`12.0 FPS`）。
 - 下一步：請組員審查 `yolo-pose` 提案是否併入主線並確認實車門檻；板端尚未將 `yolo11n` 與 `yolo11n-pose` 轉成 TensorRT 引擎，也待更新板端分支並錄製雙鏡頭實車 Demo。
+
+### 2026-12-21｜行車守護雙路推論加速與短時間預警設定｜feature/distraction-yolo-pose｜待整合
+
+- 變更：[src/dashboard.py](src/dashboard.py) 改以單一常駐工作執行緒（`ThreadPoolExecutor(max_workers=1)`）執行推論並於啟動時預熱 CUDA，避免每次 `/frame` 請求重新綁定執行緒造成額外延遲；[src/distraction/yolo_pose.py](src/distraction/yolo_pose.py) 預設採用 `imgsz=416`、`pose_imgsz=320` 與 `half=False`；[src/ui/drive/sources.js](src/ui/drive/sources.js) 將瀏覽器即時送圖上限由 960px／JPEG 0.85 調整為 640px／0.72，輪詢等待由 45 ms 縮短為 15 ms。
+- 介面：API 與預設門檻維持相容；實測建議搭配 `--eye-ms 800 --distraction-ms 800 --min-score 0.38 --min-yawn-ms 350 --separation-ms 300 --yawn-count 1 --max-gap-ms 600` 縮短分心與疲勞觸發時間。
+- 驗證：`test_dashboard.py`（6 項）、`test_yolo_pose.py`（8 項）、`test_fatigue_adapter.py`（4 項）全數通過。RTX 5060 本機連續 10 筆雙路 `/frame` 實測延遲由 `224 ms` 降至穩態 `58.7～72.5 ms`（10 筆平均 `81.2 ms`）。Jetson 端待同步本分支實測。
+- 下一步：同步本分支至 Jetson Orin Nano 驗證板端網頁延遲與雙鏡頭 Demo 錄製，待組員審查合併。
