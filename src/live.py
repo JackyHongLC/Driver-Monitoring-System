@@ -134,6 +134,8 @@ class DriveSession:
         yawns = dict(min_yawn_ms=min_yawn_ms, separation_ms=separation_ms,
                      window_ms=window_ms, min_count=min_count)
         self.pending = deque()
+        self.limits = dict(eye_ms=eye_ms, distraction_ms=distraction_ms,
+                           window_ms=window_ms, min_count=min_count)
         rows, self.fields = split_display(iter(self.pending.popleft, None), thresholds, yawns)
         self.warnings = preview(rows, **thresholds)
 
@@ -161,7 +163,10 @@ class DriveSession:
                   "pending": "疑似", "held": "打哈欠", "counted": "打哈欠"}
         return dict(eye=eyes[eye["state"]] if eye else "未啟用",
                     mouth=mouths[mouth["state"]] if mouth else "未啟用",
-                    behavior=behavior, alerts=alerts)
+                    behavior=behavior, alerts=alerts,
+                    progress=dict(eye_ms=eye and eye["elapsed_ms"],
+                                  distraction_ms=side and side["elapsed_ms"],
+                                  yawns=mouth and mouth["count"], limits=self.limits))
 
 
 def main():

@@ -18,7 +18,8 @@ from PIL import Image
 from .live import DriveSession, load_predictors, observe
 
 ROOT = Path(__file__).parent / "ui" / "drive"
-ASSETS = {"index.html", "app.css", "app.js", "sources.js", "road.png", "night.png", "driver.png"}
+ASSETS = {"index.html", "app.css", "app.js", "sources.js", "check.js", "check.css",
+          "road.png", "night.png", "driver.png"}
 MAX_BODY = 4 * 1024 * 1024
 
 
@@ -67,10 +68,23 @@ class Dashboard:
         # Both predictors and each timer stream are stateful. Serialize updates.
         with self.lock:
             front, side = (decode(data[name]) if name in views else None for name in ("front", "side"))
-            row = observe(front, side, *self.predictors)
+            checks = {}
+
+            def timed(view, predictor):
+                def run(frame, ms):
+                    before = perf_counter()
+                    output = predictor(frame, ms)
+                    elapsed = round((perf_counter() - before) * 1000, 1)
+                    if view in views:
+                        checks[view] = dict(valid=output["valid"], ms=elapsed if output["valid"] else None)
+                    return output
+                return run
+
+            row = observe(front, side, timed("front", self.predictors[0]), timed("side", self.predictors[1]))
             previous = self.sessions.pop(key, None)
             session = previous[1] if previous and previous[0] == views else DriveSession()
             result = session.update(row)
+            result["checks"] = checks
             self.sessions[key] = views, session
             if len(self.sessions) > 8:
                 self.sessions.popitem(last=False)

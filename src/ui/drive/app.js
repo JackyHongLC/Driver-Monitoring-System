@@ -92,6 +92,7 @@ $('cameras').onclick = () => selectSource(false);
 $('clearFiles').onclick = () => views.forEach(key => $(key+'File').value = '');
 $('peek').onclick = () => {
   $('inputs').close();
+  if (!$('check').hidden) go('detect');
   toggleCamera();
 };
 $('begin').onclick = async () => {
@@ -109,6 +110,8 @@ $('begin').onclick = async () => {
   mode = 'normal';
   active = [];
   finished = null;
+  trialResult = null;
+  trialError = false;
   const current = capture = new Capture(files,inputs);
   render();
   try {
@@ -203,6 +206,7 @@ function renderHistory() {
 }
 
 function showDetails() {
+  if (!$('check').hidden) updateCheck();
   if (capture) {
     $('info').textContent = capture.name + ' · ' + labels[capture.selected] +
       (result ? ' · 辨識耗時 ' + Math.round(result.latency_ms) + ' 毫秒' : '');
@@ -217,7 +221,7 @@ function render() {
     reading() :
     paused ? pause : live ? preview : demos[mode];
   $('simulate').innerHTML = (capture?.name || (live ? '鏡頭預覽' : '警示示範')) + ico('down');
-  capture?.show($('detect').hidden ? $('scene') : $('portrait'));
+  capture?.show($('detect').hidden ? $('scene') : $('portrait'), !$('check').hidden);
   document.querySelectorAll('.flip').forEach(b => {
     b.hidden = !capture?.ready || capture.inputs.length < 2;
     if (!b.hidden) b.textContent = labels[capture.selected] + ' ⇄ ' + labels[views.find(k => k !== capture.selected)];
@@ -260,6 +264,8 @@ function render() {
   document.querySelector('[data-action="pause"]').disabled = $('pause').disabled;
   document.querySelectorAll('.camera').forEach(b => b.innerHTML = actions.camera);
   $('pause').innerHTML = actions.pause;
+  $('pause').hidden = !$('check').hidden && !capture;
+  $('simulate').hidden = !$('check').hidden;
   $('sound').innerHTML = ico(sound ? 'volume' : 'mute');
   $('sound').setAttribute('aria-pressed', sound);
   for (const [id, value] of Object.entries({audioSwitch:sound, frameSwitch:boxes, dim})) {
@@ -330,6 +336,7 @@ async function toggleCamera() {
 }
 
 function go(id) {
+  if (id === 'check' && !capture) stopCamera();
   if (!capture && (id === 'history' || id === 'settings')) stopCamera();
   document.querySelectorAll('section').forEach(section => {
     section.hidden = section.id !== id;
@@ -413,5 +420,6 @@ document.addEventListener('click', () => {
     audio.resume().catch(() => {});
   }
 });
-render();
+if (location.hash === '#check') go('check');
+else render();
 setInterval(tick,500);

@@ -31,6 +31,8 @@ class TestDashboard(unittest.TestCase):
                 expected.append("phone")
             self.assertEqual(state["alerts"], expected)
         self.assertEqual(state["behavior"], "右手傳訊息")
+        self.assertEqual(state["progress"]["distraction_ms"], 2000)
+        self.assertEqual(state["progress"]["eye_ms"], 2000)
         self.assertEqual(session.update(observation(2100, "open_eye", 9))["alerts"], ["distraction"])
         self.assertEqual(session.update(observation(2200, "open_eye", 0))["alerts"], [])
 
@@ -39,6 +41,7 @@ class TestDashboard(unittest.TestCase):
         for ms in range(0, 1800, 100):
             state = session.update(observation(ms, "open_eye", 0, ms < 600 or ms >= 1200))
         self.assertEqual(state["alerts"], ["yawn"])
+        self.assertEqual(state["progress"]["yawns"], 2)
         self.assertEqual(session.update(observation(1900, None, 0))["mouth"], "無法判讀")
         self.assertEqual(session.update(observation(33000))["alerts"], [])
 
@@ -70,11 +73,18 @@ class TestDashboard(unittest.TestCase):
             result = app.process(dict(session="one", front=dict(ms=ms, jpeg=jpeg)))
         self.assertEqual(result["alerts"], ["eyes"])
         self.assertEqual(result["behavior"], "未啟用")
+        self.assertEqual(set(result["checks"]), {"front"})
+        self.assertGreaterEqual(result["checks"]["front"]["ms"], 0)
         self.assertFalse(app.process(dict(session="two", front=dict(ms=0, jpeg=jpeg)))["alerts"])
         self.assertFalse(app.process(dict(session="one", front=dict(ms=1100, jpeg=None)))["alerts"])
         result = app.process(dict(session="two", side=dict(ms=0, jpeg=jpeg)))
         self.assertEqual(result["eye"], "未啟用")
         self.assertEqual(result["behavior"], "右手傳訊息")
+        pair = app.process(dict(session="pair", front=dict(ms=0, jpeg=jpeg), side=dict(ms=0, jpeg=None)))
+        self.assertTrue(pair["checks"]["front"]["valid"])
+        self.assertEqual(pair["checks"]["side"], dict(valid=False, ms=None))
+        self.assertIsNone(pair["progress"]["distraction_ms"])
+        self.assertEqual(pair["behavior"], "無法判讀")
 
     def test_uniform_camera_image_is_unreadable(self):
         blank = np.zeros((20, 20, 3), np.uint8)

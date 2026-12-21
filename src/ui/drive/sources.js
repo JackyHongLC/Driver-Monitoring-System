@@ -93,10 +93,11 @@ class Capture {
     this.ready = true;
   }
 
-  show(parent) {
+  show(parent, split=false) {
     for (const [view,v] of this.videos) {
-      v.hidden = !this.ready || view !== this.selected;
-      if (v.parentNode !== parent) parent.append(v);
+      const target = split ? $(view+'Feed') : parent;
+      v.hidden = !this.ready || (!split && view !== this.selected);
+      if (v.parentNode !== target) target.append(v);
     }
   }
 

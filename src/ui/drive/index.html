@@ -7,7 +7,9 @@
   <title>行車守護</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="check.css">
   <script src="sources.js" defer></script>
+  <script src="check.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -72,6 +74,39 @@
       </div>
     </div>
   </section>
+  <section class="panel" id="check" aria-label="雙路檢查" hidden>
+    <div class="bench">
+      <div class="checkBar">
+        <h1>雙路檢查</h1>
+        <div><button id="trial"><i data-icon="play"></i><span>測試兩路</span></button>
+        <button class="camera"></button></div>
+      </div>
+      <div class="pair">
+        <article id="frontCard">
+          <h2><i data-icon="face"></i>正面 · 疲勞<span id="frontStatus"></span></h2>
+          <div class="feed" id="frontFeed">
+            <img src="driver.png" alt="正面測試圖">
+            <span>等待正面影像</span><small></small>
+          </div>
+          <div class="readout"><div>眼睛<b id="eyeResult"></b></div><div>打哈欠<b id="mouthResult"></b></div></div>
+          <div class="level">閉眼持續時間<span id="eyeTime"></span></div>
+          <progress aria-label="閉眼警示進度" id="eyeBar"></progress>
+        </article>
+        <article id="sideCard">
+          <h2><i data-icon="wheel"></i>側面 · 分心<span id="sideStatus"></span></h2>
+          <div class="feed" id="sideFeed">
+            <img src="night.png" alt="側面測試圖">
+            <span>等待側面影像</span><small></small>
+          </div>
+          <div class="readout"><div>駕駛動作<b id="actionResult"></b></div><div>分心警示<b id="sideAlert"></b></div></div>
+          <div class="level">分心持續時間<span id="sideTime"></span></div>
+          <progress aria-label="分心警示進度" id="sideBar"></progress>
+        </article>
+      </div>
+      <div class="verdict"><i data-icon="focus"></i><div><strong id="summary" role="status"></strong>
+        <p id="explanation"></p></div><span id="totalTime"></span></div>
+    </div>
+  </section>
   <section class="panel" id="history" hidden>
     <h1>警示紀錄 <span id="count"></span></h1>
     <div id="events"></div>
@@ -88,6 +123,7 @@
   <nav aria-label="主要功能">
     <button data-page="home" aria-current="page"><i data-icon="car"></i>行車模式</button>
     <button data-page="detect"><i data-icon="face"></i>駕駛狀態</button>
+    <button data-page="check"><i data-icon="grid"></i>雙路檢查</button>
     <button data-page="history"><i data-icon="history"></i>警示紀錄</button>
     <button data-page="settings"><i data-icon="gear"></i>設定</button>
   </nav>
