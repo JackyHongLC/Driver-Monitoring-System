@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image
 
 from .live import DriveSession, load_predictors, observe
+from .monitor import load_front_predictor
 
 ROOT = Path(__file__).parent / "ui" / "drive"
 ASSETS = {"index.html", "app.css", "app.js", "sources.js", "road.png", "night.png", "driver.png"}
@@ -51,8 +52,9 @@ def decode(sample):
 
 
 class Dashboard:
-    def __init__(self, fatigue, distraction):
+    def __init__(self, fatigue, distraction, *, session_options=None):
         self.predictors = fatigue, distraction
+        self.session_options = dict(session_options or {})
         self.sessions = OrderedDict()
         self.lock = Lock()
 
@@ -69,7 +71,7 @@ class Dashboard:
             front, side = (decode(data[name]) if name in views else None for name in ("front", "side"))
             row = observe(front, side, *self.predictors)
             previous = self.sessions.pop(key, None)
-            session = previous[1] if previous and previous[0] == views else DriveSession()
+            session = previous[1] if previous and previous[0] == views else DriveSession(**self.session_options)
             result = session.update(row)
             self.sessions[key] = views, session
             if len(self.sessions) > 8:
@@ -135,6 +137,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fatigue", type=Path, default=Path("weights/best.pt"))
     parser.add_argument("--distraction", type=Path, default=Path("weights/distraction-sam-dd-20261211.pt"))
+    parser.add_argument("--distraction-backend", choices=("classifier", "yolo-pose"), default="classifier")
+    parser.add_argument("--pose-det", type=Path, default=Path("weights/yolo11n.pt"))
+    parser.add_argument("--pose-model", type=Path, default=Path("weights/yolo11n-pose.pt"))
+    parser.add_argument("--min-score", type=float, default=0.7)
+    parser.add_argument("--eye-ms", type=int, default=1000)
+    parser.add_argument("--distraction-ms", type=int, default=2000)
+    parser.add_argument("--max-gap-ms", type=int, default=350)
+    parser.add_argument("--min-yawn-ms", type=int, default=500)
+    parser.add_argument("--separation-ms", type=int, default=400)
+    parser.add_argument("--yawn-count", type=int, default=2)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda:0"), default="auto")
     args = parser.parse_args()
@@ -142,10 +154,31 @@ def main():
     device = args.device
     if device == "auto":
         device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    dashboard = Dashboard(*load_predictors(args.fatigue, args.distraction, device=device))
+    session_options = dict(
+        eye_ms=args.eye_ms,
+        distraction_ms=args.distraction_ms,
+        max_gap_ms=args.max_gap_ms,
+        min_score=args.min_score,
+        min_yawn_ms=args.min_yawn_ms,
+        separation_ms=args.separation_ms,
+        min_count=args.yawn_count,
+    )
+    if args.distraction_backend == "yolo-pose":
+        from .distraction.yolo_pose import load_yolo_pose_predictor
+
+        fatigue_fn = load_front_predictor(args.fatigue, device=device)
+        side_fn = load_yolo_pose_predictor(args.pose_det, args.pose_model, device=device)
+        dashboard = Dashboard(fatigue_fn, side_fn, session_options=session_options)
+    else:
+        dashboard = Dashboard(*load_predictors(args.fatigue, args.distraction, device=device),
+                              session_options=session_options)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.dashboard = dashboard
-        print(f"行車守護 http://127.0.0.1:{server.server_port}/  ({device})", flush=True)
+        print(
+            f"行車守護 http://127.0.0.1:{server.server_port}/  "
+            f"({device}, {args.distraction_backend}, min_score={args.min_score}, yawn_count={args.yawn_count})",
+            flush=True,
+        )
         try:
             server.serve_forever()
         except KeyboardInterrupt:

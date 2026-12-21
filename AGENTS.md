@@ -349,3 +349,11 @@
 
 - 側面辨識出分心動作時，首頁立即顯示「偵測到分心行為」和具體動作。若同時有閉眼或哈欠警示，主標保留疲勞警示，副標提示分心。響鈴和紀錄仍沿用原計時。
 - Chrome 以模擬資料驗證 390、1280 像素寬度、手機與其他分心動作、同時警示、恢復正常及無法判讀。待實拍確認提示切換頻率。
+
+### 2026-12-21｜YOLO11＋骨架分心提案、哈欠門檻微調與 Jetson 實機驗證｜feature/distraction-yolo-pose｜待整合
+
+- 變更：基於 `feature/live-dashboard`（`c2fec7c`）開分支。新增 [src/distraction/yolo_pose.py](src/distraction/yolo_pose.py) 作為選用的側面分心後端（結合預訓練 `yolo11n.pt` 手機／水瓶／杯子偵測與 `yolo11n-pose.pt` 17 點骨架判斷講電話、傳訊息、喝水、低頭與正常駕駛），並新增單元測試 [tests/test_yolo_pose.py](tests/test_yolo_pose.py)。[src/monitor.py](src/monitor.py) 抽出 `load_front_predictor`；[src/dashboard.py](src/dashboard.py) 新增 `--distraction-backend {classifier,yolo-pose}`、`--pose-det`、`--pose-model` 與 `--min-score`、`--eye-ms`、`--distraction-ms`、`--max-gap-ms`、`--min-yawn-ms`、`--separation-ms`、`--yawn-count` 等可調門檻參數；[src/ui/drive/app.js](src/ui/drive/app.js) 於首頁補上單次「打哈欠／疑似打哈欠」即時提示。
+- 介面：預設參數維持原有 `classifier` 與 `DriveSession` 門檻，既有 CLI 與單元測試完全相容。`yolo-pose` 後端沿用 `sam_dd` 單幀格式（`sam0`–`sam9`）與低信心缺人回傳，不需改動預警或網頁結構。
+- 驗證：Windows、Python 3.12、PyTorch 2.7.1+cu128、Ultralytics 8.4.250 執行 `python -m unittest discover -s tests`，238 項通過（含新增 8 項 `test_yolo_pose.py`）；`test_train_fatigue.py` 未測，因本機環境未安裝 `PyYAML`。以雙 Logitech C270 實測 `src.dashboard --distraction-backend yolo-pose --min-score 0.38 --min-yawn-ms 350 --separation-ms 300 --yawn-count 1 --max-gap-ms 600` 驗證閉眼、哈欠與側面分心。
+- Jetson 實機紀錄：於 Jetson Orin Nano Super 4GB（`p3767-0005`、L4T R36.4.3、CUDA 12.6、TensorRT 10.7.0、`MAXN_SUPER`）完成側面 TensorRT FP16 引擎建置與驗收——三方比對 4/4 最高分類一致（Python TRT vs `trtexec` 機率最大差 `8.83e-7`），單引擎測速 `892.55 FPS`（`latencyMs` P50 `1.18 ms`）；雙 C270 實跑 `src.live`（`best.pt`＋側面 TRT 引擎）40/40 有效配對、`grab_to_decision_ms` P50 `98.5 ms`；另實測同時載入 `best.pt`＋`yolo11n.pt`＋`yolo11n-pose.pt`（PyTorch FP16）共佔用系統 RAM 約 1,385 MiB（剩餘 ~879 MiB）、30 輪平均 `83.0 ms`（`12.0 FPS`）。
+- 下一步：請組員審查 `yolo-pose` 提案是否併入主線並確認實車門檻；板端尚未將 `yolo11n` 與 `yolo11n-pose` 轉成 TensorRT 引擎，也待更新板端分支並錄製雙鏡頭實車 Demo。

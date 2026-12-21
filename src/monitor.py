@@ -12,6 +12,24 @@ from .check_weights import check_weights
 from .video import frames
 
 
+def load_front_predictor(fatigue, *, device=None):
+    """Load only the front eye-and-mouth detector for modular side backends."""
+    if not fatigue.is_file():
+        raise ValueError("請指定可信的正面本機權重")
+    check_weights(fatigue=fatigue, distraction=None, require_known=False)
+    from .fatigue.adapter import predict_frame as predict_face
+
+    front_export = fatigue.suffix.lower() in (".onnx", ".engine")
+    if front_export:
+        from .fatigue.deploy import verify
+        verify(fatigue)
+    from ultralytics import YOLO
+
+    front = YOLO(str(fatigue.resolve()), **({"task": "detect"} if front_export else {}))
+    front_device = {".onnx": "cpu", ".engine": "cuda:0"}.get(fatigue.suffix.lower(), device)
+    return partial(predict_face, front, device=front_device)
+
+
 def load_predictors(fatigue, distraction, *, device=None):
     """Load local weights once for either live acquisition or playback."""
     if not fatigue.is_file() or not distraction.is_file() or fatigue.samefile(distraction):

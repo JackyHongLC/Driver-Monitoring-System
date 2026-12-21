@@ -136,6 +136,7 @@ function reading() {
   }
   const details = [];
   if (result.eye !== '未啟用') details.push(result.eye === '無法判讀' ? '眼睛不清楚' : result.eye);
+  if (result.mouth === '打哈欠' || result.mouth === '疑似') details.push(result.mouth === '疑似' ? '疑似打哈欠' : '打哈欠');
   if (result.behavior !== '未啟用') details.push(result.behavior === '無法判讀' ? '動作不清楚' : result.behavior);
   return {...monitoring, hint:details.join(' · ')};
 }
@@ -143,6 +144,9 @@ function reading() {
 function homeMessage(state) {
   const title = '偵測到分心行為';
   if (capture && !paused && result) {
+    if (result.mouth === '打哈欠' && !result.alerts.includes('eyes') && !result.alerts.includes('yawn')) {
+      return {...demos.yawn, title:'偵測到打哈欠', hint:'請留意精神狀態'};
+    }
     const action = result.behavior;
     if (action && !['未啟用','無法判讀','正常駕駛'].includes(action)) {
       const other = result.alerts.filter(id => id !== 'phone' && id !== 'distraction');
