@@ -1,4 +1,8 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import numpy as np
 
 from src.distraction.demo import prepare
 from src.distraction.yolo_pose import (
@@ -14,6 +18,7 @@ from src.distraction.yolo_pose import (
     RIGHT_EYE,
     RIGHT_SHOULDER,
     RIGHT_WRIST,
+    YoloPoseDistraction,
     classify_scene,
 )
 from src.warning.replay import preview
@@ -42,6 +47,31 @@ def make_pose(nose=(320, 180), le=(355, 180), re=(285, 180),
 class YoloPoseDistractionTest(unittest.TestCase):
     SHAPE = (480, 640, 3)
     BOX = (200.0, 100.0, 440.0, 460.0)
+
+    def test_small_phone_prediction_requires_full_size_confirmation(self):
+        class Boxes(SimpleNamespace):
+            def __len__(self):
+                return len(self.cls)
+
+        def result(classes):
+            boxes = np.array([[200, 350, 245, 400]] * len(classes))
+            return SimpleNamespace(boxes=Boxes(
+                cls=np.array(classes), conf=np.full(len(classes), .72), xyxy=boxes))
+
+        for candidate, confirmed, expected in [(False, False, "sam0"), (True, False, "sam0"),
+                                                (True, True, "sam5")]:
+            engine = YoloPoseDistraction.__new__(YoloPoseDistraction)
+            engine.device, engine.half = "cpu", False
+            engine.imgsz, engine.pose_imgsz = 416, 320
+            engine.det_model, engine.pose_model = Mock(), Mock()
+            engine.pose_model.predict.return_value = [SimpleNamespace(boxes=None)]
+            classes = [PERSON_CLASS, PHONE_CLASS] if candidate else [PERSON_CLASS]
+            engine.det_model.predict.side_effect = [
+                [result(classes)], [result([PHONE_CLASS] if confirmed else [])]]
+            data = engine.predict_frame(np.zeros(self.SHAPE, np.uint8), 0)
+            self.assertEqual(data["class_id"], expected)
+            self.assertEqual([c.kwargs["imgsz"] for c in engine.det_model.predict.call_args_list],
+                             [416, 640] if candidate else [416])
 
     def test_weak_phone_box_does_not_become_high_confidence_texting(self):
         objects = [dict(cls=PHONE_CLASS, conf=.252, xyxy=(55, 300, 230, 485))]

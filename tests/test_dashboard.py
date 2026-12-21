@@ -1,4 +1,5 @@
 import base64
+from threading import current_thread
 import unittest
 
 import cv2
@@ -23,6 +24,28 @@ def observation(ms, eye="closed_eye", action=5, yawn=False):
 
 
 class TestDashboard(unittest.TestCase):
+    def test_dual_predictions_reuse_worker_and_keep_diagnostics(self):
+        workers = []
+        def predictor(key):
+            def run(frame, ms):
+                workers.append(current_thread())
+                return observation(ms, action=2)[key]
+            return run
+
+        app = Dashboard(predictor("fatigue"), predictor("distraction"))
+        self.addCleanup(app._worker.shutdown)
+        image = np.arange(192, dtype=np.uint8).reshape(8, 8, 3)
+        jpeg = base64.b64encode(cv2.imencode(".jpg", image)[1]).decode()
+        for ms in (0, 100):
+            sample = dict(ms=ms, jpeg=jpeg)
+            result = app.process(dict(session="both", front=sample, side=sample))
+            self.assertEqual(result["behavior"], "講電話")
+            self.assertEqual(result["progress"]["distraction_ms"], ms)
+            self.assertEqual(set(result["checks"]), {"front", "side"})
+        self.assertEqual(len(workers), 4)
+        self.assertEqual(len(set(workers)), 1)
+        self.assertIsNot(workers[0], current_thread())
+
     def test_call_label_shared_without_changing_message_class(self):
         stream = DriveSession()
         for ms in range(0, 2100, 100):

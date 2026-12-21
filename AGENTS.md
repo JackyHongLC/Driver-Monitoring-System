@@ -358,6 +358,13 @@
 - Jetson 實機紀錄：於 Jetson Orin Nano Super 4GB（`p3767-0005`、L4T R36.4.3、CUDA 12.6、TensorRT 10.7.0、`MAXN_SUPER`）完成側面 TensorRT FP16 引擎建置與驗收——三方比對 4/4 最高分類一致（Python TRT vs `trtexec` 機率最大差 `8.83e-7`），單引擎測速 `892.55 FPS`（`latencyMs` P50 `1.18 ms`）；雙 C270 實跑 `src.live`（`best.pt`＋側面 TRT 引擎）40/40 有效配對、`grab_to_decision_ms` P50 `98.5 ms`；另實測同時載入 `best.pt`＋`yolo11n.pt`＋`yolo11n-pose.pt`（PyTorch FP16）共佔用系統 RAM 約 1,385 MiB（剩餘 ~879 MiB）、30 輪平均 `83.0 ms`（`12.0 FPS`）。
 - 下一步：請組員審查 `yolo-pose` 提案是否併入主線並確認實車門檻；板端尚未將 `yolo11n` 與 `yolo11n-pose` 轉成 TensorRT 引擎，也待更新板端分支並錄製雙鏡頭實車 Demo。
 
+### 2026-12-21｜行車守護雙路推論加速與短時間預警設定｜feature/distraction-yolo-pose｜待整合
+
+- 變更：[src/dashboard.py](src/dashboard.py) 改以單一常駐工作執行緒（`ThreadPoolExecutor(max_workers=1)`）執行推論並於啟動時預熱 CUDA，避免每次 `/frame` 請求重新綁定執行緒造成額外延遲；[src/distraction/yolo_pose.py](src/distraction/yolo_pose.py) 預設採用 `imgsz=416`、`pose_imgsz=320` 與 `half=False`；[src/ui/drive/sources.js](src/ui/drive/sources.js) 將瀏覽器即時送圖上限由 960px／JPEG 0.85 調整為 640px／0.72，輪詢等待由 45 ms 縮短為 15 ms。
+- 介面：API 與預設門檻維持相容；實測建議搭配 `--eye-ms 800 --distraction-ms 800 --min-score 0.38 --min-yawn-ms 350 --separation-ms 300 --yawn-count 1 --max-gap-ms 600` 縮短分心與疲勞觸發時間。
+- 驗證：`test_dashboard.py`（6 項）、`test_yolo_pose.py`（8 項）、`test_fatigue_adapter.py`（4 項）全數通過。RTX 5060 本機連續 10 筆雙路 `/frame` 實測延遲由 `224 ms` 降至穩態 `58.7～72.5 ms`（10 筆平均 `81.2 ms`）。Jetson 端待同步本分支實測。
+- 下一步：同步本分支至 Jetson Orin Nano 驗證板端網頁延遲與雙鏡頭 Demo 錄製，待組員審查合併。
+
 ### 2026-12-21｜行車辨識｜feature/pose-dashboard
 
 - 後續網頁修正以 hanhan0402 的 d1d5dd0 為基準，固定採用 best.pt、yolo11n.pt 與 yolo11n-pose.pt 和該次實測設定。兩份 YOLO11 為官方預訓練檔，未另行訓練。保留原分支與 test/drive-ui，該分支專屬的雙路檢查頁未合入。
@@ -369,3 +376,9 @@
 - 將 test/drive-ui 的雙路頁與手動選框接回骨架版，繼續使用 best.pt、yolo11n.pt、yolo11n-pose.pt。通話顯示合併為「講電話」，原始代碼與傳訊息分類保留。未載入舊分類器或額外手機權重。
 - 正面眼睛位置合適時放大複檢，網頁哈欠分數預設 0.23，保留 350 毫秒計時，允許眼睛清楚時單次短暫漏檢。其餘門檻不變。
 - 249 項測試通過，Chrome 測過雙路回放、選框、還原、暫停、單鏡頭及雙 C270。實機畫面讀到「疑似」和「打哈欠」，未留影像。下一步用有標註的輕微張嘴、說話和哈欠片段比較召回率與誤報，量測放大複檢在板端的成本。
+
+### 2026-12-21｜雙路推論整合｜feature/pose-dashboard
+
+- 合併組員 07c7390。保留雙路檢查、手動選框、哈欠複檢及通話顯示。啟動預熱與推論共用常駐執行緒，耗時包含排隊。鏡頭與影片先裁切，再縮到長邊 640、JPEG 品質 0.72。沿用三份原權重，閉眼 1 秒、分心 2 秒。
+- 側面物件 416、骨架 320。縮圖後方向盤曾被當成手機，手機候選達門檻時另用 640 複檢。內建測試圖沿用 960、品質 0.85，複測恢復正常駕駛。同一張圖用 Chrome 縮至 640、品質 0.72 仍曾誤判，需實拍確認誤報、漏報及複檢成本。
+- 本機 251 項測試通過，Chrome 獨立服務驗證正式權重、雙路影片、選框還原、暫停恢復、模擬單鏡頭。這次未重測實體鏡頭和 Jetson。

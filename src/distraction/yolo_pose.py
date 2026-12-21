@@ -16,6 +16,7 @@ PERSON_CLASS = 0
 BOTTLE_CLASS = 39
 CUP_CLASS = 41
 PHONE_CLASS = 67
+PHONE_MIN_SCORE = 0.38
 
 # COCO 17-keypoint indices.
 NOSE = 0
@@ -127,7 +128,7 @@ def classify_scene(objects, keypoints, person_box, frame_shape, timestamp_ms):
 
     # 1. Cell phone detected -> call (near ear) or texting/holding phone.
     # Reject weak object matches before the action heuristic raises their score.
-    phones = [o for o in objects if o["cls"] == PHONE_CLASS and o["conf"] >= 0.38]
+    phones = [o for o in objects if o["cls"] == PHONE_CLASS and o["conf"] >= PHONE_MIN_SCORE]
     if phones:
         best_phone = max(phones, key=lambda o: o["conf"])
         x1, y1, x2, y2 = best_phone["xyxy"]
@@ -191,7 +192,7 @@ class YoloPoseDistraction:
     codes = CODES
     labels = LABELS
 
-    def __init__(self, det_weights: Path, pose_weights: Path, *, device=None, half=None):
+    def __init__(self, det_weights: Path, pose_weights: Path, *, device=None, half=False, imgsz=416, pose_imgsz=320):
         if not det_weights.is_file():
             raise ValueError(f"找不到物件偵測權重：{det_weights}")
         if not pose_weights.is_file():
@@ -201,10 +202,9 @@ class YoloPoseDistraction:
         self.det_model = YOLO(str(det_weights.resolve()))
         self.pose_model = YOLO(str(pose_weights.resolve()))
         self.device = device
-        if half is None:
-            self.half = isinstance(device, str) and device.startswith("cuda")
-        else:
-            self.half = bool(half)
+        self.imgsz = imgsz
+        self.pose_imgsz = pose_imgsz
+        self.half = bool(half)
 
     def predict_frame(self, frame_bgr, timestamp_ms):
         if type(timestamp_ms) is not int or timestamp_ms < 0:
@@ -215,14 +215,17 @@ class YoloPoseDistraction:
         if frame_bgr.ndim != 3 or frame_bgr.shape[2] != 3 or frame_bgr.dtype != np.uint8:
             raise ValueError("側面影像須為 H × W × 3 的 uint8 BGR 畫面。")
 
-        kwargs = dict(verbose=False, half=self.half)
+        kwargs = dict(verbose=False)
+        if self.half:
+            kwargs["half"] = True
         if self.device is not None:
             kwargs["device"] = self.device
 
         (det_res,) = self.det_model.predict(
-            frame_bgr, conf=0.22, classes=[PERSON_CLASS, BOTTLE_CLASS, CUP_CLASS, PHONE_CLASS], **kwargs
+            frame_bgr, conf=0.22, imgsz=self.imgsz,
+            classes=[PERSON_CLASS, BOTTLE_CLASS, CUP_CLASS, PHONE_CLASS], **kwargs
         )
-        (pose_res,) = self.pose_model.predict(frame_bgr, conf=0.25, **kwargs)
+        (pose_res,) = self.pose_model.predict(frame_bgr, conf=0.25, imgsz=self.pose_imgsz, **kwargs)
 
         objects = []
         if det_res.boxes is not None and len(det_res.boxes):
@@ -230,6 +233,17 @@ class YoloPoseDistraction:
                 det_res.boxes.cls.tolist(), det_res.boxes.conf.tolist(), det_res.boxes.xyxy.tolist(), strict=True
             ):
                 objects.append(dict(cls=int(cls_id), conf=float(conf), xyxy=tuple(float(v) for v in xyxy)))
+
+        # A steering wheel can resemble a phone at the reduced input size.
+        # Recheck only phone candidates, preserving the fast path for other frames.
+        if self.imgsz < 640 and any(o["cls"] == PHONE_CLASS and o["conf"] >= PHONE_MIN_SCORE
+                                    for o in objects):
+            (detail,) = self.det_model.predict(frame_bgr, conf=PHONE_MIN_SCORE,
+                                               imgsz=640, classes=[PHONE_CLASS], **kwargs)
+            objects = [o for o in objects if o["cls"] != PHONE_CLASS]
+            if detail.boxes is not None:
+                for conf, xyxy in zip(detail.boxes.conf.tolist(), detail.boxes.xyxy.tolist(), strict=True):
+                    objects.append(dict(cls=PHONE_CLASS, conf=float(conf), xyxy=tuple(xyxy)))
 
         keypoints = None
         person_box = None

@@ -126,11 +126,11 @@ class Capture {
     }
     const c = this.canvas;
     const [x,y,width,height] = area || [0,0,v.videoWidth,v.videoHeight];
-    const scale = Math.min(1,960/Math.max(width,height));
+    const scale = Math.min(1,640/Math.max(width,height));
     c.width = Math.round(width*scale);
     c.height = Math.round(height*scale);
     c.getContext('2d').drawImage(v,x,y,width,height,0,0,c.width,c.height);
-    return c.toDataURL('image/jpeg',.85).split(',')[1];
+    return c.toDataURL('image/jpeg',.72).split(',')[1];
   }
 
   async run(onResult,onStop) {
@@ -169,7 +169,7 @@ class Capture {
         if (signal.aborted) return;
         if (selectedArea === this.faceArea) onResult(result,ms);
         this.position += 100;
-        const wait = (this.files ? 100 : 45) - (performance.now()-time);
+        const wait = (this.files ? 100 : 15) - (performance.now()-time);
         if (wait > 0) await new Promise(resolve => setTimeout(resolve,wait));
       }
     } catch {

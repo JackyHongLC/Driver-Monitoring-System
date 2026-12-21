@@ -2,6 +2,7 @@
 import argparse
 import base64
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
@@ -59,9 +60,9 @@ class Dashboard:
         self.predictors = fatigue, distraction
         self.sessions = OrderedDict()
         self.lock = Lock()
+        self._worker = ThreadPoolExecutor(max_workers=1)
 
-    def process(self, data):
-        start = perf_counter()
+    def _process_on_worker(self, data, start):
         if not isinstance(data, dict) or set(data) - {"session", "front", "side"}:
             raise ValueError("資料無效")
         key = data.get("session")
@@ -93,6 +94,9 @@ class Dashboard:
                 self.sessions.popitem(last=False)
         result["latency_ms"] = round((perf_counter() - start) * 1000, 1)
         return result
+
+    def process(self, data):
+        return self._worker.submit(self._process_on_worker, data, perf_counter()).result()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -206,15 +210,18 @@ def main():
         front = load_front_predictor(args.fatigue, device=device, yawn_floor=yawn_score)
         fatigue_fn = with_mouth_zoom(front, args.min_score, yawn_score)
         side_fn = load_yolo_pose_predictor(args.pose_det, args.pose_model, device=device)
-        dashboard = Dashboard(fatigue_fn, side_fn, session_options=session_options)
     else:
-        dashboard = Dashboard(*load_predictors(args.fatigue, args.distraction, device=device),
-                              session_options=session_options)
+        fatigue_fn, side_fn = load_predictors(args.fatigue, args.distraction, device=device)
+    dashboard = Dashboard(fatigue_fn, side_fn, session_options=session_options)
+    # Warm up CUDA kernels on the persistent worker thread before the first browser frame arrives.
+    warmup = np.zeros((480, 640, 3), dtype=np.uint8)
+    dashboard._worker.submit(lambda: (fatigue_fn(warmup, 0), side_fn(warmup, 0))).result()
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.dashboard = dashboard
         print(
             f"行車守護 http://127.0.0.1:{server.server_port}/  "
-            f"({device}, {args.distraction_backend}, min_score={args.min_score}, yawn_count={args.yawn_count})",
+            f"({device}, {args.distraction_backend}, min_score={args.min_score}, "
+            f"distraction_ms={args.distraction_ms}, yawn_count={args.yawn_count})",
             flush=True,
         )
         try:
