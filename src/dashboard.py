@@ -15,12 +15,33 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .live import DriveSession, load_predictors, observe
+from .distraction.deployment import sha256
+from .live import DriveSession, PHONE_CODES, load_predictors, observe
 
 ROOT = Path(__file__).parent / "ui" / "drive"
 ASSETS = {"index.html", "app.css", "app.js", "sources.js", "check.js", "check.css",
           "road.png", "night.png", "driver.png"}
 MAX_BODY = 4 * 1024 * 1024
+PHONE_WEIGHTS = Path("weights/yolov8n.pt")
+PHONE_SHA256 = "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36"
+
+
+def phone_detector(device):
+    """Optional, locally provisioned COCO detector. Never download during inference."""
+    if not PHONE_WEIGHTS.is_file():
+        return None
+    if sha256(PHONE_WEIGHTS) != PHONE_SHA256:
+        logging.warning("手機核對權重版本不符，保留原本的動作判斷")
+        return None
+    from ultralytics import YOLO
+    detector = YOLO(str(PHONE_WEIGHTS.resolve()))
+    phone = next(k for k, name in detector.names.items() if name == "cell phone")
+
+    def visible(frame):
+        (result,) = detector.predict(frame, device=device, classes=[phone], conf=0.25, verbose=False)
+        return len(result.boxes) > 0
+
+    return visible
 
 
 def decode(sample):
@@ -52,8 +73,9 @@ def decode(sample):
 
 
 class Dashboard:
-    def __init__(self, fatigue, distraction):
+    def __init__(self, fatigue, distraction, *, phone_check=None):
         self.predictors = fatigue, distraction
+        self.phone_check = phone_check
         self.sessions = OrderedDict()
         self.lock = Lock()
 
@@ -81,9 +103,22 @@ class Dashboard:
                 return run
 
             row = observe(front, side, timed("front", self.predictors[0]), timed("side", self.predictors[1]))
+            phone_seen = None
+            action = row["distraction"]
+            if side:
+                checks["side"]["phone_check"] = self.phone_check is not None
+                if self.phone_check and action["valid"] and action["class_id"] in PHONE_CODES:
+                    before = perf_counter()
+                    phone_seen = self.phone_check(side[1])
+                    checks["side"]["phone_seen"] = phone_seen
+                    checks["side"]["ms"] = round(checks["side"]["ms"] + (perf_counter()-before)*1000, 1)
             previous = self.sessions.pop(key, None)
             session = previous[1] if previous and previous[0] == views else DriveSession()
-            result = session.update(row)
+            result = session.update(row, phone_seen=phone_seen)
+            if front and row["fatigue"]["valid"]:
+                boxes = row["fatigue"]["detections"]
+                if result["mouth"] == "無法判讀" and any(b["label"] == "yawning" for b in boxes):
+                    result["mouth"] = "疑似張嘴"
             result["checks"] = checks
             self.sessions[key] = views, session
             if len(self.sessions) > 8:
@@ -156,7 +191,8 @@ def main():
     device = args.device
     if device == "auto":
         device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    dashboard = Dashboard(*load_predictors(args.fatigue, args.distraction, device=device))
+    dashboard = Dashboard(*load_predictors(args.fatigue, args.distraction, device=device),
+                          phone_check=phone_detector(device))
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.dashboard = dashboard
         print(f"行車守護 http://127.0.0.1:{server.server_port}/  ({device})", flush=True)

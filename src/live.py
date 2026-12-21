@@ -18,6 +18,8 @@ from .warning.onsets import WarningOnsets
 from .warning.replay import add_thresholds, preview, validate_thresholds
 from .warning.yawns import add_yawn_thresholds
 
+PHONE_CODES = frozenset(("sam2", "sam3", "sam4", "sam5", "c1", "c2", "c3", "c4"))
+
 
 def latency_summary(delays):
     """Report host-side delay only for frames that were actually decoded."""
@@ -139,7 +141,12 @@ class DriveSession:
         rows, self.fields = split_display(iter(self.pending.popleft, None), thresholds, yawns)
         self.warnings = preview(rows, **thresholds)
 
-    def update(self, row):
+    def update(self, row, *, phone_seen=None):
+        # An unconfirmed phone prediction is unknown, never evidence of safe driving.
+        if phone_seen is False and row["distraction"]["class_id"] in PHONE_CODES:
+            unknown = dict(row["distraction"], valid=False, class_id=None, label=None,
+                           confidence=None, probabilities=None)
+            row = dict(row, distraction=unknown)
         self.pending.append(row)
         warning = next(self.warnings)
         fields = next(self.fields)
@@ -156,7 +163,7 @@ class DriveSession:
             action = fields["action"]
             behavior = "無法判讀" if side["state"] == "unknown" else action["label"]
             if side["state"] == "warning":
-                phone = action["class_id"] in {"sam2", "sam3", "sam4", "sam5", "c1", "c2", "c3", "c4"}
+                phone = action["class_id"] in PHONE_CODES
                 alerts.append("phone" if phone else "distraction")
         eyes = {"unknown": "無法判讀", "clear": "睜眼", "pending": "閉眼", "warning": "持續閉眼"}
         mouths = {"unknown": "無法判讀", "idle": "未見", "separating": "未見",

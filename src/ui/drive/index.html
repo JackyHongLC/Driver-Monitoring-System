@@ -87,7 +87,9 @@
           <div class="feed" id="frontFeed">
             <img src="driver.png" alt="正面測試圖">
             <span>等待正面影像</span><small></small>
+            <canvas id="faceGuide" hidden></canvas>
           </div>
+          <div id="aim" hidden>點臉部中央，框住雙眼和嘴巴<button id="resetAim" hidden>恢復全畫面</button></div>
           <div class="readout"><div>眼睛<b id="eyeResult"></b></div><div>打哈欠<b id="mouthResult"></b></div></div>
           <div class="level">閉眼持續時間<span id="eyeTime"></span></div>
           <progress aria-label="閉眼警示進度" id="eyeBar"></progress>
@@ -98,6 +100,7 @@
             <img src="night.png" alt="側面測試圖">
             <span>等待側面影像</span><small></small>
           </div>
+          <div id="sideGuide" hidden></div>
           <div class="readout"><div>駕駛動作<b id="actionResult"></b></div><div>分心警示<b id="sideAlert"></b></div></div>
           <div class="level">分心持續時間<span id="sideTime"></span></div>
           <progress aria-label="分心警示進度" id="sideBar"></progress>

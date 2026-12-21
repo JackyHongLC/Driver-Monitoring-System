@@ -44,6 +44,16 @@ function meter(name, value, limit) {
 
 function updateCheck() {
   const data = capture ? result : trialResult;
+  const front = capture?.videos.get('front');
+  $('aim').hidden = !front || !capture.ready;
+  $('faceGuide').hidden = $('resetAim').hidden = !capture?.faceArea;
+  const sideCheck = data?.checks?.side;
+  $('sideGuide').hidden = !capture?.videos.has('side');
+  $('sideGuide').dataset.unconfirmed = sideCheck?.phone_seen === false;
+  $('sideGuide').textContent = sideCheck?.phone_seen === false ?
+    '未確認手機，已中斷計時。請讓雙手和上半身入鏡。' :
+    sideCheck?.phone_check === false ? '未啟用手機核對，請讓雙手和上半身入鏡。' :
+    '請讓雙手和上半身入鏡，避免鏡頭離人太近。';
   const local = ['localhost','127.0.0.1'].includes(location.hostname) && location.protocol === 'http:';
   const waiting = capture ? (paused ? '已暫停' : '讀取中') :
     trialBusy ? '檢查中' : trialError ? '檢查失敗' : '待檢查';
@@ -92,3 +102,38 @@ function updateCheck() {
 }
 
 document.getElementById('trial').onclick = runCheck;
+
+// Map a tap through the black margins of the object-fit:contain preview.
+document.getElementById('frontFeed').onclick = event => {
+  const v = capture?.videos.get('front');
+  if (!v?.videoWidth || !capture.ready) return;
+  const rect = v.getBoundingClientRect();
+  const w = v.videoWidth, h = v.videoHeight;
+  const scale = Math.min(rect.width/w,rect.height/h);
+  const x = (event.clientX-rect.left-rect.width/2)/scale+w/2;
+  const y = (event.clientY-rect.top-rect.height/2)/scale+h/2;
+  if (x < 0 || x >= w || y < 0 || y >= h) return;
+  const size = Math.floor(Math.min(w,h)/2);
+  const startAt = (center,max) => Math.max(0,Math.min(max-size,Math.round(center-size/2)));
+  capture.faceArea = [startAt(x,w),startAt(y,h),size,size];
+  const canvas = $('faceGuide');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.strokeStyle = '#57f5d1';
+  ctx.lineWidth = Math.max(2,h/180);
+  ctx.strokeRect(...capture.faceArea);
+  resetReading();
+};
+
+function resetReading() {
+  result = null;
+  active = [];
+  render();
+}
+
+document.getElementById('resetAim').onclick = () => {
+  if (!capture) return;
+  capture.faceArea = null;
+  resetReading();
+};

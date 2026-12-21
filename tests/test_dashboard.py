@@ -22,6 +22,45 @@ def observation(ms, eye="closed_eye", action=5, yawn=False):
 
 
 class TestDashboard(unittest.TestCase):
+    def test_unconfirmed_phone_interrupts_timing_without_clearing_eyes(self):
+        session = DriveSession()
+        for ms in range(0, 2100, 100):
+            state = session.update(observation(ms, action=2), phone_seen=False)
+        self.assertEqual(state["alerts"], ["eyes"])
+        self.assertIsNone(state["progress"]["distraction_ms"])
+        self.assertEqual(state["behavior"], "無法判讀")
+        for ms in range(2100, 4200, 100):
+            state = session.update(observation(ms, action=2), phone_seen=True)
+        self.assertEqual(state["alerts"], ["eyes", "phone"])
+        self.assertEqual(state["behavior"], "左手講電話")
+        self.assertEqual(session.update(observation(4200, action=2), phone_seen=False)["alerts"], ["eyes"])
+
+    def test_phone_verification_and_weak_mouth_evidence(self):
+        image = np.arange(192, dtype=np.uint8).reshape(8, 8, 3)
+        jpeg = base64.b64encode(cv2.imencode(".jpg", image)[1]).decode()
+        def front(frame, ms):
+            return dict(timestamp_ms=ms, valid=True, detections=[dict(label="yawning", confidence=.45)])
+
+        calls = []
+        def verify(frame):
+            calls.append(frame.shape)
+            return False
+
+        app = Dashboard(front, lambda frame, ms: observation(ms, action=2 if ms < 3000 else 1)["distraction"],
+                        phone_check=verify)
+        for ms in range(0, 2200, 100):
+            sample = dict(ms=ms, jpeg=jpeg)
+            result = app.process(dict(session="pair", front=sample, side=sample))
+            self.assertEqual(result["mouth"], "疑似張嘴")
+            self.assertEqual(result["progress"]["yawns"], 0)
+            self.assertFalse(result["checks"]["side"]["phone_seen"])
+            self.assertEqual(result["behavior"], "無法判讀")
+            self.assertFalse(result["alerts"])
+        sample = dict(ms=3000, jpeg=jpeg)
+        result = app.process(dict(session="pair", front=sample, side=sample))
+        self.assertEqual(result["behavior"], "喝水")
+        self.assertEqual(len(calls), 22)
+
     def test_independent_timers(self):
         session = DriveSession()
         for ms in range(0, 2100, 100):
@@ -82,7 +121,7 @@ class TestDashboard(unittest.TestCase):
         self.assertEqual(result["behavior"], "右手傳訊息")
         pair = app.process(dict(session="pair", front=dict(ms=0, jpeg=jpeg), side=dict(ms=0, jpeg=None)))
         self.assertTrue(pair["checks"]["front"]["valid"])
-        self.assertEqual(pair["checks"]["side"], dict(valid=False, ms=None))
+        self.assertEqual(pair["checks"]["side"], dict(valid=False, ms=None, phone_check=False))
         self.assertIsNone(pair["progress"]["distraction_ms"])
         self.assertEqual(pair["behavior"], "無法判讀")
 
