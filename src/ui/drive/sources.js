@@ -151,12 +151,22 @@ class Capture {
         const ms = this.files ? this.position : Math.floor(time-origin);
         const body = {session};
         for (const [view,v] of this.videos) body[view] = {ms,jpeg:this.image(v)};
-        const response = await fetch('/frame', {
-          method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify(body), signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
-        });
-        if (!response.ok) throw new Error();
-        const result = await response.json();
+        const frameRequest = new AbortController();
+        const cancel = () => frameRequest.abort();
+        signal.addEventListener('abort',cancel,{once:true});
+        const timeout = setTimeout(cancel,30000);
+        let result;
+        try {
+          const response = await fetch('/frame', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify(body), signal:frameRequest.signal
+          });
+          if (!response.ok) throw new Error();
+          result = await response.json();
+        } finally {
+          clearTimeout(timeout);
+          signal.removeEventListener('abort',cancel);
+        }
         if (signal.aborted) return;
         onResult(result,ms);
         this.position += 100;

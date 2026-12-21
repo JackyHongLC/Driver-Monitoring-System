@@ -4,6 +4,25 @@
 
 ## 電腦端準備
 
+若使用 12/22 展示用的 `orin-dashboard.zip`，解壓縮後進入 `orin-dashboard`。包內已有兩份原始權重、ONNX、清單與側面比對樣本，可跳過電腦端匯出。先在 Orin 上確認 Python 3.10 以上、可用 CUDA 的 PyTorch 與相容的 torchvision、Pillow、NumPy、OpenCV、Ultralytics 8.4.56。TensorRT 路線另需板端 TensorRT Python 和 trtexec。請依板子實際的 JetPack 版本選擇 PyTorch。[NVIDIA 安裝說明](https://docs.nvidia.com/deeplearning/frameworks/install-pytorch-jetson-platform/index.html)
+
+**最快看到畫面**。在板上執行以下指令，等終端機顯示網址，再用同一台板子的瀏覽器開啟 `http://127.0.0.1:8765/`。允許攝影機權限後選正面或側面來源，也可先用影片回放。若要改跑 TensorRT，先按 Ctrl+C 關閉此服務。
+
+```sh
+python3 -m src.dashboard --device cuda:0
+```
+
+**在 Orin 建置並使用 FP16 引擎**。第一次執行第一行，在板上檢查環境與 CUDA NMS、依序建置兩路引擎，並以固定樣本比對側面輸出。建置成功後，每次展示只需第二行。若建置中斷，可查看終端機列出的暫存目錄，再重跑第一行。更換模型或軟體版本時，可用 `python3 -m src.orin_build results/orin-v2` 建立新版本，啟動時使用該次印出的指令。
+
+```sh
+python3 -m src.orin_build
+python3 -m src.dashboard --fatigue results/orin/front/front.engine --distraction results/orin/side/model.engine
+```
+
+**量板上的速度**。服務啟動後，先暫停網頁辨識，另開終端機從專案目錄執行 `python3 -m src.dashboard_probe`。它用專案內的示意圖送出 1 次暖機和 30 次雙路請求，顯示每秒處理組數與 HTTP 往返 P95。這個數字涵蓋 JPEG 解碼、兩個模型和預警處理。鏡頭取像、瀏覽器編碼及螢幕更新須另以實拍觀察。展示前在停放的車內確認遮住鏡頭會顯示無法判讀，並確認警示能觸發及解除。
+
+### 從原始權重重做匯出
+
 使用專案桌機套件及 Ultralytics 8.4.56。準備一張已授權、符合實際側拍視角的 `results/frame.jpg`，並把固定比對樣本放入 `results/check-images/`。
 
 ```sh

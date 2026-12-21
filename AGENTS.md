@@ -32,7 +32,7 @@
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可分路計時、[回查側面動作](README.md#回查分心持續時間與警示起點)及[比對人工標註](README.md#用人工標註核對分心警示) | 以同步實拍及獨立標註核對誤報與未確認片段 |
 | 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | 即時面板與回放共用[哈欠候選計次](README.md#從正面觀測試算哈欠次數提案)，只供對照 | 用實拍核對遮擋及分隔條件 |
 | 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可看動作、分數和哈欠候選。回放支援警示統計、跳轉和[人工標註篩選](README.md#用人工標註核對分心警示)。[行車守護](src/ui/drive/index.html)支援[單雙鏡頭辨識與影片回放](README.md#啟動行車守護)、切換視角、響鈴及紀錄 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
-| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測。[匯出](docs/distraction.md#3-單張推論與匯出)比對失敗會保留原檔。[引擎三方比對](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)僅經模擬。已補[正面 ONNX 與雙路板端啟動](docs/jetson.md) | 核對低對比畫面的數值差異，待 [Jetson 量測](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) |
+| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測。[雙路部署](docs/jetson.md)提供板端建置、原始權重啟動與 HTTP 量測。 | 待板端比對 FP16、量測雙鏡頭及核對低對比實拍 |
 
 ## 跨模組約定
 
@@ -349,3 +349,9 @@
 
 - 側面辨識出分心動作時，首頁立即顯示「偵測到分心行為」和具體動作。若同時有閉眼或哈欠警示，主標保留疲勞警示，副標提示分心。響鈴和紀錄仍沿用原計時。
 - Chrome 以模擬資料驗證 390、1280 像素寬度、手機與其他分心動作、同時警示、恢復正常及無法判讀。待實拍確認提示切換頻率。
+
+### 2026-12-21｜Orin 部署｜fix/orin-live-dashboard（基於 PR #2 c2fec7c）
+
+- 兩份參考權重雜湊吻合。以 Ultralytics 8.4.56 匯出正面 ONNX，並匯出 SAM-DD 側面 ONNX。用專案內的駕駛示意圖準備板端比對張量，側面 top-1 一致，logits 最大絕對差 0.00004483。
+- 面板在開始接收請求前實跑雙路暖機。瀏覽器逐幀請求保留逾時、暫停取消與資源釋放，移除對 AbortSignal.any 的依賴。新增板端建置入口與雙路 HTTP 量測。[部署指令](docs/jetson.md)
+- Windows CPU 上 236 項測試通過。以原始權重與 ONNX 各啟動一次 HTTP 服務，各送 10 組雙路示意圖、確認首頁能開啟及兩路缺幀均回報無法判讀。Node 測試涵蓋送幀及進行中取消。板端建置流程僅做離線測試；Jetson 上的引擎、雙鏡頭、喇叭及實拍警示均待驗證。

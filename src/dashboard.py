@@ -143,6 +143,10 @@ def main():
     if device == "auto":
         device = "cuda:0" if torch.cuda.is_available() else "cpu"
     dashboard = Dashboard(*load_predictors(args.fatigue, args.distraction, device=device))
+    # Exported YOLO backends open lazily. Fail at startup and keep first-frame
+    # model initialization outside the browser request timeout and warning timers.
+    probe = np.zeros((480, 640, 3), dtype=np.uint8)
+    observe((0, probe), (0, probe), *dashboard.predictors)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.dashboard = dashboard
         print(f"行車守護 http://127.0.0.1:{server.server_port}/  ({device})", flush=True)
