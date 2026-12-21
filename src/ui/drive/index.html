@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#06111e">
   <title>行車守護</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="app.css">
+  <script src="sources.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -44,7 +46,10 @@
         <button data-page="history"><span><i data-icon="bell"></i>警示次數</span><strong><b id="total"></b> 次</strong></button>
       </div>
     </div>
-    <button class="camera"></button>
+    <div class="sources">
+      <button class="flip" hidden></button>
+      <button class="camera"></button>
+    </div>
   </section>
   <section class="panel" id="detect" hidden>
     <h1>駕駛狀態 <span id="state"></span></h1>
@@ -59,7 +64,10 @@
         <div class="row"><i data-icon="eye"></i>眼睛<b id="eye"></b></div>
         <div class="row"><i data-icon="mouth"></i>打哈欠<b id="mouth"></b></div>
         <div class="row"><i data-icon="wheel"></i>駕駛動作<b id="behavior"></b></div>
-        <button class="camera"></button>
+        <div class="sources">
+          <button class="flip" hidden></button>
+          <button class="camera"></button>
+        </div>
         <p id="info"></p>
       </div>
     </div>
@@ -71,9 +79,9 @@
   <section class="panel" id="settings" hidden>
     <h1>設定</h1>
     <div class="row"><i data-icon="volume"></i>警示音<button id="test">試聽</button><button role="switch" id="audioSwitch" aria-label="警示音"></button></div>
-    <div class="row"><i data-icon="focus"></i>標示眼睛和嘴巴<button role="switch" id="frameSwitch" aria-label="標示眼睛和嘴巴"></button></div>
+    <div class="row"><i data-icon="focus"></i>示範時標示眼睛和嘴巴<button role="switch" id="frameSwitch" aria-label="標示眼睛和嘴巴"></button></div>
     <div class="row"><i data-icon="moon"></i>降低畫面亮度<button role="switch" id="dim" aria-label="降低畫面亮度"></button></div>
-    <p>請在停車時操作。鏡頭只供預覽，不會錄影或上傳。警示由你選擇，無法判斷實際駕駛狀態。</p>
+    <p>請在停車時操作。即時辨識與影片回放只在本機處理。示範與鏡頭預覽不會辨識。警示僅供參考，無法保證行車安全。</p>
   </section>
 </main>
 <footer>
@@ -85,6 +93,31 @@
   </nav>
   <button id="pause"></button>
 </footer>
+<dialog id="inputs" aria-labelledby="sourceTitle">
+  <form method="dialog"><h2 id="sourceTitle">影像來源</h2><button aria-label="關閉"><i data-icon="x"></i></button></form>
+  <div id="recognition">
+    <div id="tabs">
+      <button id="cameras" aria-pressed="true">即時辨識</button>
+      <button id="files" aria-pressed="false">影片回放</button>
+    </div>
+    <div id="devices">
+      <label>正面<select id="front"></select></label>
+      <label>側面<select id="side"></select></label>
+      <button id="refresh">允許使用並更新鏡頭清單</button>
+    </div>
+    <div id="recordings" hidden>
+      <label>正面<input id="frontFile" type="file" accept="video/*"></label>
+      <label>側面<input id="sideFile" type="file" accept="video/*"></label>
+      <button id="clearFiles">清除選擇</button>
+      <p>兩段影片需從同一時間開始，較短的一段結束時停止。依辨識速度播放。</p>
+    </div>
+    <p>可只選一個角度。正面觀察眼睛與哈欠，側面觀察駕駛動作。影像只在本機辨識，不會儲存。請在停車時操作。</p>
+    <p id="problem" role="alert"></p>
+    <button id="begin">開始辨識</button>
+  </div>
+  <p id="offline" hidden>目前只提供示範與預覽。請從本機行車守護服務開啟，才能使用辨識與回放。</p>
+  <button id="peek"><i data-icon="camera"></i>鏡頭預覽（無警示）</button>
+</dialog>
 <dialog id="chooser" aria-labelledby="chooseTitle">
   <form method="dialog"><h2 id="chooseTitle">警示示範</h2><button aria-label="關閉"><i data-icon="x"></i></button></form>
   <div id="choices"></div>

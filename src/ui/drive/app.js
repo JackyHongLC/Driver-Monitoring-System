@@ -31,6 +31,7 @@ const demos = {
   eyes: { icon:'closed', color:'#ff7a80', title:'持續閉眼', hint:'請在安全處停車休息' },
   yawn: { icon:'moon', color:'#ffbe68', title:'頻繁打哈欠', hint:'請安排時間休息' },
   phone: { icon:'phone', color:'#ffae55', title:'使用手機', hint:'請將視線移回前方' },
+  distraction: { icon:'wheel', color:'#ffae55', title:'駕駛分心', hint:'請將視線移回前方' },
   lost: { icon:'off', color:'#bdcaff', title:'臉部遮擋', hint:'停車後請確認鏡頭位置' },
 };
 const preview = { icon:'camera', color:'#79d4ff', title:'鏡頭預覽', hint:'僅顯示影像，無警示' };
@@ -40,11 +41,109 @@ let start = performance.now(), elapsed = 0;
 let audio, noticeTimer;
 const events = [];
 const video = $('preview');
-let pendingCamera = null;
+let pendingCamera = null, capture = null, result = null;
+let active = [], finished = null;
+const monitoring = {icon:'face',color:'#79d4ff',title:'辨識中',hint:'點駕駛狀態查看詳情'};
+
+function alerts(ids,source,time) {
+  const added = ids.filter(id => !active.some(item => item.id === id));
+  active = active.filter(item => ids.includes(item.id));
+  for (const id of added) {
+    const event = {id,source,time};
+    events.unshift(event);
+    active.push(event);
+  }
+  if (added.length && sound) beep();
+}
+
+function startReading() {
+  capture.run((data,ms) => {
+    const time = capture.files ? new Date(ms).toISOString().slice(11,19) : new Date().toTimeString().slice(0,8);
+    const changed = !result || ['eye','mouth','behavior'].some(k => result[k] !== data[k])
+      || result.alerts.join() !== data.alerts.join();
+    result = data;
+    alerts(data.alerts,capture.name,time);
+    if (changed) render();
+    else showDetails();
+  },message => {
+    stopCamera();
+    render();
+    notice(message);
+  });
+}
+
+function openInputs() {
+  if (capture || video.srcObject || pendingCamera) {
+    stopCamera();
+    render();
+    return;
+  }
+  $('recognition').hidden = location.protocol !== 'http:' ||
+    !['127.0.0.1','localhost'].includes(location.hostname);
+  $('offline').hidden = !$('recognition').hidden;
+  $('problem').textContent = '';
+  if (!$('recognition').hidden) listDevices(false);
+  $('inputs').showModal();
+}
+
+$('refresh').onclick = () => listDevices(true);
+$('files').onclick = () => selectSource(true);
+$('cameras').onclick = () => selectSource(false);
+$('clearFiles').onclick = () => views.forEach(key => $(key+'File').value = '');
+$('peek').onclick = () => {
+  $('inputs').close();
+  toggleCamera();
+};
+$('begin').onclick = async () => {
+  const files = !$('recordings').hidden;
+  const inputs = views.map(key => [key,files ? $(key+'File').files[0] : $(key).value])
+    .filter(([,input]) => input);
+  if (!inputs.length || inputs.length === 2 && (files ?
+      inputs[0][1].name === inputs[1][1].name && inputs[0][1].size === inputs[1][1].size :
+      inputs[0][1] === inputs[1][1])) {
+    $('problem').textContent = '請選擇至少一個來源，正面和側面需使用不同影像。';
+    return;
+  }
+  $('inputs').close();
+  if (paused) togglePause();
+  mode = 'normal';
+  active = [];
+  finished = null;
+  const current = capture = new Capture(files,inputs);
+  render();
+  try {
+    await current.open();
+    if (capture !== current) return;
+    elapsed = 0;
+    start = performance.now();
+    render();
+    startReading();
+  } catch {
+    if (capture !== current) return;
+    stopCamera();
+    render();
+    notice(files ? '影片無法播放，請更換檔案。' : '鏡頭無法開啟，請確認權限或只選一支鏡頭。');
+  }
+};
+
+function reading() {
+  if (!result) return {...monitoring,title:'準備中',hint:'正在讀取影像'};
+  const messages = result.alerts.map(id => demos[id]);
+  if (messages.length) {
+    return messages.length === 1 ? messages[0] : {
+      ...messages[0], hint:messages.slice(1).map(item => item.title).join(' · ')
+    };
+  }
+  const details = [];
+  if (result.eye !== '未啟用') details.push(result.eye === '無法判讀' ? '眼睛不清楚' : result.eye);
+  if (result.behavior !== '未啟用') details.push(result.behavior === '無法判讀' ? '動作不清楚' : result.behavior);
+  return {...monitoring, hint:details.join(' · ')};
+}
 
 function tick() {
   $('now').textContent = new Date().toTimeString().slice(0,5);
-  const seconds = Math.floor((elapsed + (paused ? 0 : performance.now() - start)) / 1000);
+  const duration = capture?.files ? capture.position : elapsed + (paused || finished ? 0 : performance.now() - start);
+  const seconds = Math.floor(duration/1000);
   $('duration').textContent = [Math.floor(seconds/3600), Math.floor(seconds/60)%60, seconds%60]
     .map(n => String(n).padStart(2,'0')).join(':');
 }
@@ -75,19 +174,40 @@ function beep() {
 }
 
 function renderHistory() {
-  $('total').textContent = events.length;
-  $('count').textContent = '本次示範 · ' + events.length + ' 次';
-  $('events').innerHTML = events.map(({id, time}, index) => {
+  $('total').textContent = events.filter(event => event.source ===
+    (capture?.name || finished || (video.srcObject ? '預覽' : '示範'))).length;
+  $('count').textContent = '含示範共 ' + events.length + ' 次';
+  $('events').innerHTML = events.map(event => {
+    const {id, time, source} = event;
     const item = demos[id];
-    const state = index === 0 && mode === id ? (paused ? '已暫停' : '持續中') : '已結束';
+    const state = active.includes(event) ? (paused ? '已暫停' : '持續中') : '已結束';
     return '<div class="row event" style="--color:' + item.color + '">' +
-      ico(item.icon) + item.title + '<span>' + state + '</span><time>' + time + '</time></div>';
+      ico(item.icon) + item.title + '<span>' + source + ' · ' + state + '</span><time>' + time + '</time></div>';
   }).join('') || '<div class="empty">' + ico('history') + '目前沒有警示</div>';
+}
+
+function showDetails() {
+  if (capture) {
+    $('info').textContent = capture.name + ' · ' + labels[capture.selected] +
+      (result ? ' · 辨識耗時 ' + Math.round(result.latency_ms) + ' 毫秒' : '');
+    for (const key of ['eye','mouth','behavior']) $(key).textContent = result?.[key] || '—';
+  }
 }
 
 function render() {
   const live = !!video.srcObject;
-  const state = paused ? pause : live ? preview : demos[mode];
+  const state = finished ? {icon:'off',color:'#bdccde',title:'已停止',hint:finished + '已結束'} :
+    capture ? paused ? {...pause,hint:'繼續後重新計時'} :
+    reading() :
+    paused ? pause : live ? preview : demos[mode];
+  $('simulate').innerHTML = (capture?.name || (live ? '鏡頭預覽' : '警示示範')) + ico('down');
+  capture?.show($('detect').hidden ? $('scene') : $('portrait'));
+  document.querySelectorAll('.flip').forEach(b => {
+    b.hidden = !capture?.ready || capture.inputs.length < 2;
+    if (!b.hidden) b.textContent = labels[capture.selected] + ' ⇄ ' + labels[views.find(k => k !== capture.selected)];
+  });
+  $('pause').disabled = !!finished || !!capture && !capture.ready;
+  $('frameSwitch').disabled = !!capture || live;
   const normal = state === demos.normal;
   document.documentElement.style.setProperty('--accent', state.color);
   document.body.classList.toggle('low', dim);
@@ -95,28 +215,31 @@ function render() {
   $('headline').textContent = state.title;
   $('advice').textContent = state.hint;
   $('backdrop').hidden = !normal;
-  $('road').hidden = live || normal;
+  $('road').hidden = !!capture || live || normal;
   video.hidden = !live;
 
   $('state').innerHTML = ico(state.icon) + state.title;
   $('boxes').hidden = !boxes || !normal;
   $('box').hidden = !normal;
   $('box').setAttribute('aria-pressed', boxes);
-  $('cover').hidden = live || normal;
+  $('cover').hidden = !!capture || live || normal;
   $('cover').innerHTML = ico(state.icon) + state.hint;
   $('info').textContent = live ? '鏡頭只供預覽，不會錄影或上傳。' : '畫面與警示僅供示範。';
-  const missing = paused || live || mode === 'lost';
+  if (finished) $('info').textContent = '請從影像來源重新開始。';
+  const missing = finished || paused || live || mode === 'lost';
   $('eye').textContent = missing ? '—' : mode === 'eyes' ? '持續閉眼' : '睜眼';
   $('mouth').textContent = missing ? '—' : mode === 'yawn' ? '頻繁' : '無';
-  $('behavior').textContent = missing ? '—' : mode === 'phone' ? '使用手機' : '雙手握方向盤';
+  $('behavior').textContent = missing ? '—' : mode === 'phone' ? '使用手機' : mode === 'distraction' ? '駕駛分心' : '雙手握方向盤';
 
+  showDetails();
   const actions = {
-    camera: ico(live ? 'off' : 'camera') + (pendingCamera ? '取消開啟' : live ? '關閉鏡頭' : '開啟鏡頭'),
+    camera: capture ? ico('off') + (capture.ready ? '停止' + capture.name.slice(2) : '取消開啟') : ico(live ? 'off' : 'camera') + (pendingCamera ? '取消開啟' : live ? '關閉鏡頭' : '影像來源'),
     sound: ico(sound ? 'volume' : 'mute') + (sound ? '靜音' : '開啟聲音'),
     dim: ico('moon') + (dim ? '恢復亮度' : '降低亮度'),
-    pause: ico(paused ? 'play' : 'pause') + (paused ? '繼續示範' : live ? '暫停' : '暫停示範'),
+    pause: finished ? '已停止' : ico(paused ? 'play' : 'pause') + (capture ? paused ? '繼續' : '暫停' : paused ? '繼續示範' : live ? '暫停' : '暫停示範'),
   };
   document.querySelectorAll('[data-action]').forEach(b => b.innerHTML = actions[b.dataset.action]);
+  document.querySelector('[data-action="pause"]').disabled = $('pause').disabled;
   document.querySelectorAll('.camera').forEach(b => b.innerHTML = actions.camera);
   $('pause').innerHTML = actions.pause;
   $('sound').innerHTML = ico(sound ? 'volume' : 'mute');
@@ -129,6 +252,14 @@ function render() {
 }
 
 function stopCamera() {
+  if (capture) {
+    finished = capture.name;
+    elapsed = capture.files ? capture.position : elapsed + (paused ? 0 : performance.now() - start);
+    capture.close();
+    capture = result = null;
+    active = [];
+    if (paused) togglePause();
+  }
   pendingCamera = null;
   video.srcObject?.getTracks().forEach(track => track.stop());
   video.srcObject = null;
@@ -154,6 +285,8 @@ async function toggleCamera() {
       stream.getTracks().forEach(track => track.stop());
       return;
     }
+    active = [];
+    if (finished) { finished = null; elapsed = 0; start = performance.now(); }
     video.srcObject = stream;
     stream.getVideoTracks()[0].onended = () => {
       if (video.srcObject === stream) {
@@ -179,7 +312,7 @@ async function toggleCamera() {
 }
 
 function go(id) {
-  if (id === 'history' || id === 'settings') stopCamera();
+  if (!capture && (id === 'history' || id === 'settings')) stopCamera();
   document.querySelectorAll('section').forEach(section => {
     section.hidden = section.id !== id;
     section.scrollTop = 0;
@@ -202,10 +335,8 @@ function togglePause() {
 function choose(id) {
   stopCamera();
   if (paused) togglePause();
-  if (mode !== id && id !== 'normal') {
-    events.unshift({id, time:new Date().toTimeString().slice(0,8)});
-    if (sound) beep();
-  }
+  if (finished) { finished = null; elapsed = 0; start = performance.now(); }
+  alerts(id === 'normal' ? [] : [id],'示範',new Date().toTimeString().slice(0,8));
   mode = id;
   $('chooser').close();
   go('home');
@@ -215,14 +346,14 @@ $('simulate').onclick = () => {
   $('choices').replaceChildren();
   for (const [id, item] of Object.entries(demos)) {
     const b = document.createElement('button');
-    const selected = !video.srcObject && mode === id;
+    const selected = !finished && !capture && !video.srcObject && mode === id;
     b.innerHTML = ico(item.icon) + item.title + (selected ? ico('check') : '');
     b.style.setProperty('--color',item.color);
     b.setAttribute('aria-pressed',selected);
     b.onclick = () => choose(id);
     $('choices').append(b);
   }
-  $('choiceNote').textContent = video.srcObject || pendingCamera ? '選擇示範後會關閉鏡頭。' : '選擇要看的提醒。請在停車時操作。';
+  $('choiceNote').textContent = capture || video.srcObject || pendingCamera ? '選擇示範後會關閉目前影像。' : '選擇要看的提醒。請在停車時操作。';
   $('chooser').showModal();
 };
 $('dial').onclick = () => $('shortcuts').showModal();
@@ -232,14 +363,24 @@ $('dim').onclick = () => { dim = !dim; render(); };
 $('test').onclick = beep;
 $('pause').onclick = () => {
   togglePause();
-  stopCamera();
+  if (capture) {
+    if (paused) {
+      capture.request.abort();
+      result = null;
+      active = [];
+    } else startReading();
+  } else stopCamera();
   render();
 };
-document.querySelectorAll('.camera').forEach(b => b.onclick = toggleCamera);
+document.querySelectorAll('.camera').forEach(b => b.onclick = openInputs);
+document.querySelectorAll('.flip').forEach(b => b.onclick = () => {
+  capture.selected = views.find(k => k !== capture.selected);
+  render();
+});
 document.querySelectorAll('[data-page]').forEach(b => b.onclick = () => go(b.dataset.page));
 document.querySelectorAll('[data-action]').forEach(b => b.onclick = () => {
   $('shortcuts').close();
-  if (b.dataset.action === 'camera') toggleCamera();
+  if (b.dataset.action === 'camera') openInputs();
   else $(b.dataset.action).click();
 });
 function leave() {
@@ -248,5 +389,11 @@ function leave() {
 }
 window.addEventListener('pagehide', leave);
 document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
+document.addEventListener('click', () => {
+  if (sound && !audio && window.AudioContext) {
+    audio = new AudioContext();
+    audio.resume().catch(() => {});
+  }
+});
 render();
 setInterval(tick,500);

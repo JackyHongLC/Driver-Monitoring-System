@@ -88,9 +88,9 @@ main,section { height:100%; min-height:0 }
 #scene #road { object-position:50% 54% }
 #scene:has(video:not([hidden])) { left:35% }
 #scene video { object-position:center }
-video { transform:scaleX(-1) }
+#preview { transform:scaleX(-1) }
 .low #scene,.low #portrait { filter:brightness(.45) }
-#home .camera { position:absolute; right:var(--edge); bottom:calc(10vh + 3em) }
+#home .sources { position:absolute; right:var(--edge); bottom:calc(10vh + 3em) }
 .dashboard {
   width:48%;
   display:grid;
@@ -149,7 +149,7 @@ h1 span { font-size:.55em; color:var(--accent) }
 .row { padding:1em .25em; gap:1em; border-bottom:1px solid var(--line) }
 .row i,.event time,p,.empty { color:var(--soft) }
 .row b { margin-left:auto; font-weight:600; color:var(--accent) }
-.details .camera { margin-top:1.5em }
+.details .sources { margin-top:1.5em }
 p { font-size:.9em; line-height:1.7; margin:1.3em 0 0 }
 .event i { color:var(--color) }
 .event span { margin-left:auto; color:var(--soft); font-size:.9em }
@@ -186,7 +186,7 @@ form button { padding:.4em }
   #scene,#scene:has(video:not([hidden])) { inset:0 0 auto; height:49%; mask-image:none }
   #scene > * { object-position:80% 38%; mask-image:linear-gradient(transparent,#000 25%,#000 58%,transparent 99%) }
   #home { align-items:end; justify-content:center; padding-bottom:3dvh }
-  #home .camera { top:clamp(70px,calc(52dvh - 170px),26%); bottom:auto; left:var(--edge); right:auto; font-size:.86em }
+  #home .sources { top:clamp(70px,calc(52dvh - 170px),26%); bottom:auto; left:var(--edge); right:auto; font-size:.86em }
   .dashboard { width:100%; gap:1.4dvh }
   #dial { width:min(82vw,40dvh) }
   .details { grid-template-columns:1fr; gap:1em }
@@ -216,8 +216,24 @@ form button { padding:.4em }
   .stats > * { padding:0 .9em; gap:0 }
   .stats { font-size:12px }
   .stats strong,.stats b { font-size:1.4em }
-  #home .camera { bottom:64px }
+  #home .sources { bottom:64px }
   .details { font-size:14px }
   .quick { font-size:max(4.15cqw,10px); padding:.35em .5em }
   #advice { font-size:max(4.8cqw,11px) }
 }
+.sources,#tabs { display:flex; gap:.6em; flex-wrap:wrap }
+.sources { align-items:center }
+.sources button { font-size:inherit }
+#portrait video.capture { object-fit:contain; background:#03101c }
+#inputs { max-height:90dvh; overflow:auto }
+#inputs label { display:flex; align-items:center; gap:.85em; margin:1em 0 }
+#inputs select,#inputs input { min-width:0; flex:1; font:inherit; font-size:.9em; color:inherit; background:#182e44; border:1px solid #c6d8ef36; padding:.65em; border-radius:.65em }
+#inputs button:not(form button),.flip { background:#182e44; border-radius:2em; padding:.65em 1em }
+#tabs button { flex:1 }
+#inputs #begin,#inputs [aria-pressed=true] { background:var(--green); color:#06111e; font-weight:700 }
+#inputs #peek,#begin { width:100%; margin-top:.6em }
+#problem { color:#ffadad }
+button:disabled { opacity:.55; cursor:default }
+#message { width:78% }
+#advice { text-align:center; text-wrap:balance }
+@media(max-width:600px) { .sources { font-size:.85em } .event span { font-size:.75em } }

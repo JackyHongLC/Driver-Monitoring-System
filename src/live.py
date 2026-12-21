@@ -1,5 +1,6 @@
 """Run a bounded dual-camera warning trial. Optionally save observations without images."""
 import argparse
+from collections import deque
 from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
@@ -120,6 +121,47 @@ def record_observations(rows, stream):
     for row in rows:
         print(json.dumps(row, ensure_ascii=False, allow_nan=False), file=stream, flush=True)
         yield row
+
+
+class DriveSession:
+    """Feed one browser capture at a time through the CLI's continuous timers."""
+
+    def __init__(self, *, eye_ms=1000, distraction_ms=2000, max_gap_ms=350,
+                 min_score=0.7, min_yawn_ms=500, separation_ms=400,
+                 window_ms=30000, min_count=2):
+        thresholds = dict(eye_ms=eye_ms, distraction_ms=distraction_ms,
+                          max_gap_ms=max_gap_ms, min_score=min_score)
+        yawns = dict(min_yawn_ms=min_yawn_ms, separation_ms=separation_ms,
+                     window_ms=window_ms, min_count=min_count)
+        self.pending = deque()
+        rows, self.fields = split_display(iter(self.pending.popleft, None), thresholds, yawns)
+        self.warnings = preview(rows, **thresholds)
+
+    def update(self, row):
+        self.pending.append(row)
+        warning = next(self.warnings)
+        fields = next(self.fields)
+        eye = warning["closed_eye"]
+        side = warning["distraction"]
+        mouth = fields["yawn"]
+        alerts = []
+        if eye and eye["state"] == "warning":
+            alerts.append("eyes")
+        if mouth and mouth["frequent"] and mouth["state"] != "unknown":
+            alerts.append("yawn")
+        behavior = "未啟用"
+        if side:
+            action = fields["action"]
+            behavior = "無法判讀" if side["state"] == "unknown" else action["label"]
+            if side["state"] == "warning":
+                phone = action["class_id"] in {"sam2", "sam3", "sam4", "sam5", "c1", "c2", "c3", "c4"}
+                alerts.append("phone" if phone else "distraction")
+        eyes = {"unknown": "無法判讀", "clear": "睜眼", "pending": "閉眼", "warning": "持續閉眼"}
+        mouths = {"unknown": "無法判讀", "idle": "未見", "separating": "未見",
+                  "pending": "疑似", "held": "打哈欠", "counted": "打哈欠"}
+        return dict(eye=eyes[eye["state"]] if eye else "未啟用",
+                    mouth=mouths[mouth["state"]] if mouth else "未啟用",
+                    behavior=behavior, alerts=alerts)
 
 
 def main():

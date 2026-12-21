@@ -31,8 +31,8 @@
 | 分心分類 `src/distraction/` | 已提供 [SAM-DD 側拍推論權重](docs/distraction.md#已訓練的側拍權重)，可用 [Tester 分析](docs/distraction.md#tester-分心計時前的單幀分析)核對進入分心計時的單幀訊號 | 用實拍比對低頭誤判、右手傳訊息漏判及預警時間 |
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可分路計時、[回查側面動作](README.md#回查分心持續時間與警示起點)及[比對人工標註](README.md#用人工標註核對分心警示) | 以同步實拍及獨立標註核對誤報與未確認片段 |
 | 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | 即時面板與回放共用[哈欠候選計次](README.md#從正面觀測試算哈欠次數提案)，只供對照 | 用實拍核對遮擋及分隔條件 |
-| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可看動作、分數和哈欠候選。回放支援警示統計、跳轉和[人工標註篩選](README.md#用人工標註核對分心警示)。[行車守護](src/ui/drive/index.html)可手動示範警示或預覽鏡頭 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
-| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測。[匯出](docs/distraction.md#3-單張推論與匯出)比對失敗會保留原檔。[引擎三方比對](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)僅經模擬 | 核對低對比畫面的數值差異，待 [Jetson 量測](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) |
+| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可看動作、分數和哈欠候選。回放支援警示統計、跳轉和[人工標註篩選](README.md#用人工標註核對分心警示)。[行車守護](src/ui/drive/index.html)支援[單雙鏡頭辨識與影片回放](README.md#啟動行車守護)、切換視角、響鈴及紀錄 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
+| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測。[匯出](docs/distraction.md#3-單張推論與匯出)比對失敗會保留原檔。[引擎三方比對](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)僅經模擬。已補[正面 ONNX 與雙路板端啟動](docs/jetson.md) | 核對低對比畫面的數值差異，待 [Jetson 量測](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) |
 
 ## 跨模組約定
 
@@ -337,3 +337,10 @@
 ### 2026-12-21｜行車守護｜PR #1
 
 新增行車圓盤、警示示範與本機鏡頭預覽。Chrome 測過 11 種畫面尺寸、警示計次、暫停、鏡頭授權失敗與關閉。影像使用測試來源，待實體鏡頭測試及串接雙路預警。
+
+### 2026-12-21｜行車守護與部署｜feature/live-dashboard｜待實拍
+
+- 從 main 0c889aa 開分支，保留三個原分支。用 [src.dashboard](src/dashboard.py) 啟動本機服務。網頁送正面、側面或兩路 JPEG 給 src.live，沿用原有判斷，未改 CLI 或觀測檔格式。示範、預覽、即時辨識與回放分開標示。沒有重訓。
+- Python 3.11、torch 2.7.1+cu118、Ultralytics 8.4.56，兩份參考雜湊符合。執行 `python -m unittest discover -s tests` 通過 234 項。Chrome 模擬單鏡頭與雙路測試影片，驗證切換、暫停恢復、片尾與歷史。模擬同時觸發三項時各記一次，音訊環境已啟動，實際喇叭未測。
+- T400 4GB 暖機 16 組後，循環使用疲勞分支已畫框驗證拼圖的 16 個裁切區塊及正面示意圖（介面 driver.png，非側拍實車），依序送 100 組本機 HTTP 請求。含 JPEG 編碼及往返平均每秒 15.8 組，後端延遲 P50 54.8、P95 65.3 毫秒，不含攝影機與螢幕。全黑側面曾判為正常，已在網頁入口將純色影像視為缺幀，複測兩路均無法判讀。尚無獨立標註，不能估計實車誤報率。
+- 正面 ONNX 在既有驗證拼圖和 PyTorch 各檢出兩框，類別一致，分數最大差約 1.07e-6。側面 ONNX 以示意圖檢查，最大輸出差約 3.43e-5。板端建置僅模擬。下一步用同步實拍檢查遮擋、手機與低頭誤判、門檻與聲音，再依[板端步驟](docs/jetson.md)建置兩路引擎，實測精度及端到端延遲。
