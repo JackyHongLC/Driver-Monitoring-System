@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#06111e">
+  <title>行車守護</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 48 40" fill="currentColor" aria-hidden="true"><path d="M2 36 17 4h5l-8 32zM46 36 31 4h-5l8 32zM23.5 6h1l.5 6h-2zM23 16h2l.7 7h-3.4zM22 28h4l1 8h-6z"/></svg>
+    行車守護
+  </div>
+  <button id="simulate" aria-haspopup="dialog">警示示範<i data-icon="down"></i></button>
+  <button id="sound" aria-label="警示音"></button>
+  <time id="now"></time>
+</header>
+<main>
+  <section id="home" aria-label="行車模式">
+    <div id="scene">
+      <img id="backdrop" src="night.png" alt="">
+      <img id="road" src="road.png" alt="" hidden>
+      <video id="preview" playsinline autoplay muted hidden aria-label="本機鏡頭預覽"></video>
+    </div>
+    <div class="dashboard">
+      <button id="dial" aria-haspopup="dialog" aria-labelledby="headline advice quickLabel">
+        <svg class="arc" viewBox="0 0 400 400" aria-hidden="true">
+          <path d="M88 354 A190 190 0 1 1 312 354"/>
+          <path d="M101 337 A169 169 0 1 1 299 337" pathLength="80"/>
+          <path d="M101 337 A169 169 0 1 1 299 337" pathLength="16"/>
+        </svg>
+        <span role="status" id="message">
+          <i id="symbol"></i>
+          <strong id="headline"></strong>
+          <span id="advice"></span>
+        </span>
+        <span class="quick" id="quickLabel"><i data-icon="grid"></i>快捷操作</span>
+      </button>
+      <div class="stats">
+        <div><span><i data-icon="timer"></i>行車時間</span><strong id="duration"></strong></div>
+        <button data-page="history"><span><i data-icon="bell"></i>警示次數</span><strong><b id="total"></b> 次</strong></button>
+      </div>
+    </div>
+    <button class="camera"></button>
+  </section>
+  <section class="panel" id="detect" hidden>
+    <h1>駕駛狀態 <span id="state"></span></h1>
+    <div class="details">
+      <div id="portrait">
+        <img src="driver.png" alt="駕駛正面示意">
+        <div id="boxes"><span></span><span></span><span></span></div>
+        <div id="cover"></div>
+        <button id="box" aria-label="標示眼睛和嘴巴"><i data-icon="focus"></i></button>
+      </div>
+      <div>
+        <div class="row"><i data-icon="eye"></i>眼睛<b id="eye"></b></div>
+        <div class="row"><i data-icon="mouth"></i>打哈欠<b id="mouth"></b></div>
+        <div class="row"><i data-icon="wheel"></i>駕駛動作<b id="behavior"></b></div>
+        <button class="camera"></button>
+        <p id="info"></p>
+      </div>
+    </div>
+  </section>
+  <section class="panel" id="history" hidden>
+    <h1>警示紀錄 <span id="count"></span></h1>
+    <div id="events"></div>
+  </section>
+  <section class="panel" id="settings" hidden>
+    <h1>設定</h1>
+    <div class="row"><i data-icon="volume"></i>警示音<button id="test">試聽</button><button role="switch" id="audioSwitch" aria-label="警示音"></button></div>
+    <div class="row"><i data-icon="focus"></i>標示眼睛和嘴巴<button role="switch" id="frameSwitch" aria-label="標示眼睛和嘴巴"></button></div>
+    <div class="row"><i data-icon="moon"></i>降低畫面亮度<button role="switch" id="dim" aria-label="降低畫面亮度"></button></div>
+    <p>請在停車時操作。鏡頭只供預覽，不會錄影或上傳。警示由你選擇，無法判斷實際駕駛狀態。</p>
+  </section>
+</main>
+<footer>
+  <nav aria-label="主要功能">
+    <button data-page="home" aria-current="page"><i data-icon="car"></i>行車模式</button>
+    <button data-page="detect"><i data-icon="face"></i>駕駛狀態</button>
+    <button data-page="history"><i data-icon="history"></i>警示紀錄</button>
+    <button data-page="settings"><i data-icon="gear"></i>設定</button>
+  </nav>
+  <button id="pause"></button>
+</footer>
+<dialog id="chooser" aria-labelledby="chooseTitle">
+  <form method="dialog"><h2 id="chooseTitle">警示示範</h2><button aria-label="關閉"><i data-icon="x"></i></button></form>
+  <div id="choices"></div>
+  <p id="choiceNote"></p>
+</dialog>
+<dialog id="shortcuts" aria-labelledby="quickTitle">
+  <form method="dialog"><h2 id="quickTitle">快捷操作</h2><button aria-label="關閉"><i data-icon="x"></i></button></form>
+  <div id="actions">
+    <button data-action="sound"></button><button data-action="dim"></button>
+    <button data-action="camera"></button><button data-action="pause"></button>
+  </div>
+</dialog>
+<div id="notice" role="alert" hidden></div>
+</body>
+</html>
