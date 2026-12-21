@@ -5,7 +5,7 @@ import numpy as np
 LABELS = ("closed_eye", "open_eye", "yawning")
 
 
-def predict_frame(model, frame_bgr, timestamp_ms):
+def predict_frame(model, frame_bgr, timestamp_ms, *, device=None):
     """Use the caller's front frame and capture time. No boxes means no detection."""
     if type(timestamp_ms) is not int or timestamp_ms < 0:
         raise ValueError("正面影像時間須為非負整數毫秒。")
@@ -15,7 +15,8 @@ def predict_frame(model, frame_bgr, timestamp_ms):
         raise ValueError("正面影像須為 H × W × 3 的 uint8 BGR 畫面。")
 
     # Keep the fatigue branch's confidence setting. The caller owns the model and device.
-    (result,) = model.predict(frame_bgr, conf=0.35, verbose=False)
+    options = {} if device is None else {"device": device}
+    (result,) = model.predict(frame_bgr, conf=0.35, verbose=False, **options)
     boxes = result.boxes
     if boxes is None:
         raise ValueError("模型未回傳偵測框欄位，請核對是否使用眼嘴偵測模型。")

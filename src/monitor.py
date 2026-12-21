@@ -12,7 +12,7 @@ from .check_weights import check_weights
 from .video import frames
 
 
-def load_predictors(fatigue, distraction):
+def load_predictors(fatigue, distraction, *, device=None):
     """Load local weights once for either live acquisition or playback."""
     if not fatigue.is_file() or not distraction.is_file() or fatigue.samefile(distraction):
         raise ValueError("請指定兩份不同且可信的本機權重")
@@ -22,10 +22,18 @@ def load_predictors(fatigue, distraction):
     from .distraction.model import load_inference_model, predict_frame
     from .fatigue.adapter import predict_frame as predict_face
 
+    front_export = fatigue.suffix.lower() in (".onnx", ".engine")
+    if front_export:
+        from .fatigue.deploy import verify
+        verify(fatigue)
     side_model = load_inference_model(distraction)
+    if device is not None and not side_export:
+        side_model = side_model.to(device)
     from ultralytics import YOLO
 
-    return (partial(predict_face, YOLO(str(fatigue.resolve()))),
+    front = YOLO(str(fatigue.resolve()), **({"task": "detect"} if front_export else {}))
+    front_device = {".onnx": "cpu", ".engine": "cuda:0"}.get(fatigue.suffix.lower(), device)
+    return (partial(predict_face, front, device=front_device),
             partial(predict_frame, side_model))
 
 
