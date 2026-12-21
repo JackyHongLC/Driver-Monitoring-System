@@ -128,12 +128,14 @@ class DriveSession:
 
     def __init__(self, *, eye_ms=1000, distraction_ms=2000, max_gap_ms=350,
                  min_score=0.7, min_yawn_ms=500, separation_ms=400,
-                 window_ms=30000, min_count=2):
+                 window_ms=30000, min_count=2, yawn_score=None):
         thresholds = dict(eye_ms=eye_ms, distraction_ms=distraction_ms,
                           max_gap_ms=max_gap_ms, min_score=min_score)
         yawns = dict(min_yawn_ms=min_yawn_ms, separation_ms=separation_ms,
-                     window_ms=window_ms, min_count=min_count)
+                     window_ms=window_ms, min_count=min_count, bridge_ms=320, yawn_score=yawn_score)
         self.pending = deque()
+        self.limits = dict(eye_ms=eye_ms, distraction_ms=distraction_ms,
+                           window_ms=window_ms, min_count=min_count, min_yawn_ms=min_yawn_ms)
         self.single_yawn = min_count == 1
         rows, self.fields = split_display(iter(self.pending.popleft, None), thresholds, yawns)
         self.warnings = preview(rows, **thresholds)
@@ -155,6 +157,8 @@ class DriveSession:
         if side:
             action = fields["action"]
             behavior = "無法判讀" if side["state"] == "unknown" else action["label"]
+            if side["state"] != "unknown" and action["class_id"] in ("sam2", "sam3", "c2", "c4"):
+                behavior = "講電話"
             if side["state"] == "warning":
                 phone = action["class_id"] in {"sam2", "sam3", "sam4", "sam5", "c1", "c2", "c3", "c4"}
                 alerts.append("phone" if phone else "distraction")
@@ -163,7 +167,10 @@ class DriveSession:
                   "pending": "疑似", "held": "打哈欠", "counted": "打哈欠"}
         return dict(eye=eyes[eye["state"]] if eye else "未啟用",
                     mouth=mouths[mouth["state"]] if mouth else "未啟用",
-                    behavior=behavior, alerts=alerts)
+                    behavior=behavior, alerts=alerts,
+                    progress=dict(eye_ms=eye and eye["elapsed_ms"],
+                                  distraction_ms=side and side["elapsed_ms"],
+                                  yawns=mouth and mouth["count"], limits=self.limits))
 
 
 def main():

@@ -7,6 +7,7 @@ import numpy as np
 from src.dashboard import Dashboard, decode, parse_options
 from src.distraction.deployment import PROFILES
 from src.live import DriveSession
+from src.fatigue.adapter import with_mouth_zoom
 
 
 def observation(ms, eye="closed_eye", action=5, yawn=False):
@@ -22,6 +23,42 @@ def observation(ms, eye="closed_eye", action=5, yawn=False):
 
 
 class TestDashboard(unittest.TestCase):
+    def test_call_label_shared_without_changing_message_class(self):
+        stream = DriveSession()
+        for ms in range(0, 2100, 100):
+            data = stream.update(observation(ms, "open_eye", 2 if ms < 1000 else 3))
+            self.assertEqual(data["behavior"], "講電話")
+        self.assertEqual(data["alerts"], ["phone"])
+        self.assertEqual(stream.update(observation(2100, "open_eye", 4))["behavior"], "左手傳訊息")
+
+    def test_mouth_threshold_does_not_weaken_eye_threshold(self):
+        stream = DriveSession(min_score=.38, yawn_score=.23, min_count=1, min_yawn_ms=350)
+        for ms in (0, 120, 240, 360):
+            row = observation(ms, yawn=True)
+            for box in row["fatigue"]["detections"]:
+                box["confidence"] = .26
+            result = stream.update(row)
+            self.assertEqual(result["eye"], "無法判讀")
+            self.assertEqual(result["alerts"], ["yawn"] if ms == 360 else [])
+
+    def test_yawn_bridges_one_missed_box_only_with_visible_eyes(self):
+        for eye, expected in (("open_eye", ["yawn"]), (None, [])):
+            stream = DriveSession(min_count=1, min_yawn_ms=350)
+            for ms in (0, 120, 240, 360):
+                state = stream.update(observation(ms, eye if ms == 240 else "open_eye", 0, ms != 240))
+            self.assertEqual(state["alerts"], expected)
+
+    def test_zoom_keeps_original_eye_boxes_and_only_adds_mouth_below_eyes(self):
+        def predict(frame, ms):
+            boxes = [dict(label="open_eye", confidence=.9, xyxy=[x,100,x+10,110]) for x in (100,150)]
+            if frame.shape[0] == 200:
+                boxes = [dict(label="yawning", confidence=.33, xyxy=[80,y,120,y+20]) for y in (20,100)]
+            return dict(valid=True, timestamp_ms=ms, detections=boxes)
+
+        result = with_mouth_zoom(predict,.38,.23)(np.zeros((480,640,3), np.uint8), 0)
+        self.assertEqual(len(result["detections"]), 3)
+        self.assertEqual(result["detections"][-1]["xyxy"], [110,141,150,161])
+
     def test_pose_defaults_and_explicit_classifier(self):
         args = parse_options([])
         self.assertEqual(args.distraction_backend, "yolo-pose")

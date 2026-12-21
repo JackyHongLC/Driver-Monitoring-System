@@ -1,0 +1,62 @@
+#check { padding:1.5vh 5vw 4vh; background:radial-gradient(ellipse at 15% 0,#10304355,transparent 70%) }
+.bench { max-width:1360px; margin:auto; font-size:clamp(14px,1.22vw,19px) }
+.checkBar,.checkBar>div,.pair h2,.level,.verdict { display:flex; align-items:center; gap:.7em }
+.checkBar,.level { justify-content:space-between }
+.checkBar { margin-bottom:1.2em }
+.checkBar h1 { margin:0; font-size:1.75em }
+#trial,#check .camera { border-radius:2em; font-size:1em; padding:.6em 1.15em }
+#trial { background:var(--green); color:#032323; font-weight:700 }
+#trial i { width:1em }
+.pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.3em }
+.pair article { --tint:#57f5d1; border:1px solid #b1daff27; border-radius:1.25em; background:#0d2032; overflow:hidden; padding:1em 1.25em 1.25em }
+#sideCard { --tint:#81c9ff }
+.pair h2 { font-size:1.1em; letter-spacing:.025em; margin:0 0 .85em }
+.pair h2 i { color:var(--tint) }
+.pair h2 span { margin-left:auto; font-size:.8em; font-weight:500; color:var(--soft) }
+.pair h2 span::before { content:''; display:inline-block; width:.52em; height:.52em; border-radius:100%; background:currentColor; margin:0 .45em .12em 0 }
+.pair [data-state=ok] { color:var(--tint) }
+.pair [data-state=missing] { color:#ffbe68 }
+.feed { position:relative; display:grid; place-items:center; background:#04101c; aspect-ratio:16/8.7; max-height:36vh; width:100%; border-radius:.8em; overflow:hidden; color:var(--soft) }
+.feed :is(img,video) { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
+.feed img { object-fit:cover; object-position:50% 38% }
+.feed small { position:absolute; left:1em; top:1em; background:#04101cce; color:white; font-size:.82em; padding:.28em .8em; border-radius:2em; border:1px solid #ffffff36 }
+.low .feed { filter:brightness(.45) }
+#faceGuide { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; z-index:1; pointer-events:none }
+#frontFeed video { cursor:crosshair }
+#frontFeed small { pointer-events:none }
+#aim,#sideGuide { display:flex; align-items:center; gap:.5em; margin-top:.55em; min-height:2.2em; color:var(--soft); font-size:.88em }
+#resetAim { margin-left:auto; min-height:2.2em; padding:.25em .65em; color:var(--green); background:#173c45; white-space:nowrap }
+#sideGuide[data-unconfirmed=true] { color:#ffbe68 }
+.readout { display:grid; grid-template-columns:1fr 1fr; margin:1em 0; color:var(--soft) }
+.readout div+div { border-left:1px solid var(--line); padding-left:1.25em }
+.readout b { display:block; font-size:1.38em; color:white; font-weight:600; margin-top:.15em }
+.level { color:var(--soft); border-top:1px solid var(--line); padding-top:.85em; font-size:.9em }
+.level span { color:var(--tint) }
+.pair progress { display:block; width:100%; height:5px; background:#243a4c; border:0; border-radius:1em; overflow:hidden; margin-top:.65em }
+.pair progress::-webkit-progress-bar { background:#243a4c }
+.pair progress::-webkit-progress-value { background:var(--tint) }
+.pair progress::-moz-progress-bar { background:var(--tint) }
+.verdict { gap:1em; margin-top:1.2em; padding:.35em .3em }
+.verdict i { color:var(--green); width:1.9em }
+.verdict p { margin:.15em 0 0 }
+#totalTime { margin-left:auto; color:var(--green); white-space:nowrap }
+@media (max-width:1080px) {
+  nav button { flex-direction:column; font-size:14px; gap:.15em; padding:.35em }
+}
+@media (max-width:740px) {
+  #check { padding:1vh 4vw 3vh }
+  .pair { grid-template-columns:1fr; gap:1em }
+  .pair article { padding:1em }
+  .checkBar { flex-wrap:wrap; gap:.65em; margin-bottom:1em }
+  .checkBar h1 { font-size:1.35em }
+  .checkBar>div { gap:.4em }
+  #trial,#check .camera { padding:.55em .75em; font-size:.92em }
+  .feed { max-height:29vh }
+  .readout { margin:.75em 0 }
+  .readout b { font-size:1.23em }
+  .verdict { display:grid; grid-template-columns:auto 1fr; align-items:start; gap:.6em }
+  #totalTime { grid-column:2; margin-left:0 }
+  nav button,#pause { font-size:clamp(11px,3.1vw,14px); padding:.4em 0; flex-direction:column }
+  #pause { width:17% }
+  nav { gap:0 }
+}

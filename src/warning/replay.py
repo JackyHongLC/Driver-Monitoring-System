@@ -33,7 +33,7 @@ class Timer:
         return dict(timestamp_ms=time, state=state, elapsed_ms=elapsed)
 
 
-def face_signals(face, threshold):
+def face_signals(face, threshold, yawn_score=None):
     """Return independent eye and yawn evidence. None means indeterminate."""
     boxes = face["detections"]
     if face["valid"] is False and boxes is None:
@@ -54,7 +54,7 @@ def face_signals(face, threshold):
     # The detector has no negative mouth class. A visible eye without any
     # yawn box can separate two candidates, but an empty frame never can.
     yawning = None
-    if yawn_scores and max(yawn_scores) >= threshold:
+    if yawn_scores and max(yawn_scores) >= (threshold if yawn_score is None else yawn_score):
         yawning = True
     elif eyes and not yawn_scores:
         yawning = False
@@ -77,7 +77,7 @@ def distraction_signal(class_id, confidence, normal_id, min_score):
     return class_id != normal_id
 
 
-def signals(rows, min_score):
+def signals(rows, min_score, *, yawn_score=None):
     """Validate the monitor envelope once and preserve each view's capture time."""
     profile = None
     previous = -1
@@ -104,7 +104,7 @@ def signals(rows, min_score):
             elif "unpaired_view" in row or type(skew) is not int or skew != st - ft:
                 raise ValueError("兩路時間差不符")
 
-            closed, yawning = face_signals(face, min_score)
+            closed, yawning = face_signals(face, min_score, yawn_score)
             data = prepare([side], example=False)
             distracted = None
             if side["valid"]:

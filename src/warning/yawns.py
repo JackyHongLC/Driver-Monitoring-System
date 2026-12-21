@@ -7,22 +7,44 @@ from ..distraction.demo import observations, score
 from .replay import signals, write_rows
 
 
-def analyze(rows, *, min_yawn_ms, separation_ms, max_gap_ms, window_ms, min_count, min_score, aligned=False):
+def analyze(rows, *, min_yawn_ms, separation_ms, max_gap_ms, window_ms, min_count, min_score,
+            aligned=False, bridge_ms=0, yawn_score=None):
     """Optionally keep side-only rows as empty slots for a synchronized display."""
     limits = (min_yawn_ms, separation_ms, max_gap_ms, window_ms, min_count)
     if not all(type(v) is int and v > 0 for v in limits) or not score(min_score):
         raise ValueError("時間與次數須為正整數，分數須在 0 到 1 之間")
     events = deque()
     previous = evidence = start = None
+    pending_start = last_positive = None
+    missed = False
     counted = False
-    for _, front, _ in signals(rows, min_score):
+    for _, front, _ in signals(rows, min_score, yawn_score=yawn_score):
         if front is None:
             if aligned:
                 yield None
             continue
-        time, _, yawning = front
-        if previous is None or time - previous > max_gap_ms or evidence != yawning:
+        time, closed, yawning = front
+        gap = previous is None or time - previous > max_gap_ms
+        if gap or evidence != yawning:
             start = time
+        # Web only: tolerate one missed mouth box while eyes remain visible.
+        # Never count on a miss, across unreadable frames, or during separation.
+        if bridge_ms and not counted:
+            if gap or yawning is None:
+                pending_start = last_positive = None
+                missed = False
+            if yawning:
+                if missed and time - last_positive <= bridge_ms:
+                    start = pending_start
+                pending_start, last_positive, missed = start, time, False
+            elif closed is not None and last_positive is not None and not missed:
+                missed = True
+            else:
+                pending_start = last_positive = None
+                missed = False
+        else:
+            pending_start = last_positive = None
+            missed = False
         previous, evidence = time, yawning
         while events and events[0] <= time - window_ms:
             events.popleft()

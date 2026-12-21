@@ -16,10 +16,12 @@ import numpy as np
 from PIL import Image
 
 from .live import DriveSession, load_predictors, observe
+from .fatigue.adapter import with_mouth_zoom
 from .monitor import load_front_predictor
 
 ROOT = Path(__file__).parent / "ui" / "drive"
-ASSETS = {"index.html", "app.css", "app.js", "sources.js", "road.png", "night.png", "driver.png"}
+ASSETS = {"index.html", "app.css", "app.js", "sources.js", "check.js", "check.css",
+          "road.png", "night.png", "driver.png"}
 MAX_BODY = 4 * 1024 * 1024
 
 
@@ -53,8 +55,8 @@ def decode(sample):
 
 class Dashboard:
     def __init__(self, fatigue, distraction, *, session_options=None):
-        self.predictors = fatigue, distraction
         self.session_options = dict(session_options or {})
+        self.predictors = fatigue, distraction
         self.sessions = OrderedDict()
         self.lock = Lock()
 
@@ -69,10 +71,23 @@ class Dashboard:
         # Both predictors and each timer stream are stateful. Serialize updates.
         with self.lock:
             front, side = (decode(data[name]) if name in views else None for name in ("front", "side"))
-            row = observe(front, side, *self.predictors)
+            checks = {}
+
+            def timed(view, predictor):
+                def run(frame, ms):
+                    before = perf_counter()
+                    output = predictor(frame, ms)
+                    elapsed = round((perf_counter() - before) * 1000, 1)
+                    if view in views:
+                        checks[view] = dict(valid=output["valid"], ms=elapsed if output["valid"] else None)
+                    return output
+                return run
+
+            row = observe(front, side, timed("front", self.predictors[0]), timed("side", self.predictors[1]))
             previous = self.sessions.pop(key, None)
             session = previous[1] if previous and previous[0] == views else DriveSession(**self.session_options)
             result = session.update(row)
+            result["checks"] = checks
             self.sessions[key] = views, session
             if len(self.sessions) > 8:
                 self.sessions.popitem(last=False)
@@ -141,6 +156,7 @@ def parse_options(argv=None):
     parser.add_argument("--pose-det", type=Path, default=Path("weights/yolo11n.pt"))
     parser.add_argument("--pose-model", type=Path, default=Path("weights/yolo11n-pose.pt"))
     parser.add_argument("--min-score", type=float)
+    parser.add_argument("--yawn-score", type=float, help="Separate mouth threshold for the pose dashboard")
     parser.add_argument("--eye-ms", type=int, default=1000)
     parser.add_argument("--distraction-ms", type=int, default=2000)
     parser.add_argument("--max-gap-ms", type=int)
@@ -155,6 +171,8 @@ def parse_options(argv=None):
     if not args.distraction_backend:
         args.distraction_backend = "classifier" if args.distraction else "yolo-pose"
     pose = args.distraction_backend == "yolo-pose"
+    if args.yawn_score is not None and (not pose or not 0 < args.yawn_score <= 1):
+        parser.error("--yawn-score 只適用於骨架模式，須大於 0 且不超過 1")
     if not pose and not args.distraction:
         args.distraction = Path("weights/distraction-sam-dd-20261211.pt")
     for key, default in dict(min_score=.38 if pose else .7, max_gap_ms=600 if pose else 350,
@@ -183,7 +201,10 @@ def main():
     if args.distraction_backend == "yolo-pose":
         from .distraction.yolo_pose import load_yolo_pose_predictor
 
-        fatigue_fn = load_front_predictor(args.fatigue, device=device)
+        yawn_score = args.yawn_score or min(.23, args.min_score)
+        session_options["yawn_score"] = yawn_score
+        front = load_front_predictor(args.fatigue, device=device, yawn_floor=yawn_score)
+        fatigue_fn = with_mouth_zoom(front, args.min_score, yawn_score)
         side_fn = load_yolo_pose_predictor(args.pose_det, args.pose_model, device=device)
         dashboard = Dashboard(fatigue_fn, side_fn, session_options=session_options)
     else:

@@ -12,7 +12,7 @@ from .check_weights import check_weights
 from .video import frames
 
 
-def load_front_predictor(fatigue, *, device=None):
+def load_front_predictor(fatigue, *, device=None, yawn_floor=0.35):
     """Load only the front eye-and-mouth detector for modular side backends."""
     if not fatigue.is_file():
         raise ValueError("請指定可信的正面本機權重")
@@ -27,7 +27,7 @@ def load_front_predictor(fatigue, *, device=None):
 
     front = YOLO(str(fatigue.resolve()), **({"task": "detect"} if front_export else {}))
     front_device = {".onnx": "cpu", ".engine": "cuda:0"}.get(fatigue.suffix.lower(), device)
-    return partial(predict_face, front, device=front_device)
+    return partial(predict_face, front, device=front_device, yawn_floor=yawn_floor)
 
 
 def load_predictors(fatigue, distraction, *, device=None):

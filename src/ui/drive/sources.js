@@ -60,6 +60,7 @@ class Capture {
     this.videos = new Map();
     this.position = 0;
     this.previousFrames = new Map();
+    this.faceArea = null;
   }
 
   async open() {
@@ -93,10 +94,11 @@ class Capture {
     this.ready = true;
   }
 
-  show(parent) {
+  show(parent, split=false) {
     for (const [view,v] of this.videos) {
-      v.hidden = !this.ready || view !== this.selected;
-      if (v.parentNode !== parent) parent.append(v);
+      const target = split ? $(view+'Feed') : parent;
+      v.hidden = !this.ready || (!split && view !== this.selected);
+      if (v.parentNode !== target) target.append(v);
     }
   }
 
@@ -113,7 +115,7 @@ class Capture {
     }
   }
 
-  image(v) {
+  image(v, area) {
     const track = v.srcObject?.getVideoTracks()[0];
     if (v.readyState < 2 || track?.muted || track?.readyState === 'ended') return null;
     if (track) {
@@ -123,16 +125,17 @@ class Capture {
       else if (performance.now() - last.at > 150) return null;
     }
     const c = this.canvas;
-    const scale = Math.min(1,960/Math.max(v.videoWidth,v.videoHeight));
-    c.width = Math.round(v.videoWidth*scale);
-    c.height = Math.round(v.videoHeight*scale);
-    c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+    const [x,y,width,height] = area || [0,0,v.videoWidth,v.videoHeight];
+    const scale = Math.min(1,960/Math.max(width,height));
+    c.width = Math.round(width*scale);
+    c.height = Math.round(height*scale);
+    c.getContext('2d').drawImage(v,x,y,width,height,0,0,c.width,c.height);
     return c.toDataURL('image/jpeg',.85).split(',')[1];
   }
 
   async run(onResult,onStop) {
     const {signal} = this.request = new AbortController();
-    const session = crypto.randomUUID();
+    let session = crypto.randomUUID(), selectedArea = this.faceArea;
     const origin = performance.now();
     try {
       while (!signal.aborted) {
@@ -149,8 +152,14 @@ class Capture {
         if (signal.aborted) return;
         const time = performance.now();
         const ms = this.files ? this.position : Math.floor(time-origin);
+        if (selectedArea !== this.faceArea) {
+          selectedArea = this.faceArea;
+          session = crypto.randomUUID();
+        }
         const body = {session};
-        for (const [view,v] of this.videos) body[view] = {ms,jpeg:this.image(v)};
+        for (const [view,v] of this.videos) {
+          body[view] = {ms,jpeg:this.image(v,view === 'front' ? selectedArea : null)};
+        }
         const response = await fetch('/frame', {
           method:'POST', headers:{'Content-Type':'application/json'},
           body:JSON.stringify(body), signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
@@ -158,7 +167,7 @@ class Capture {
         if (!response.ok) throw new Error();
         const result = await response.json();
         if (signal.aborted) return;
-        onResult(result,ms);
+        if (selectedArea === this.faceArea) onResult(result,ms);
         this.position += 100;
         const wait = (this.files ? 100 : 45) - (performance.now()-time);
         if (wait > 0) await new Promise(resolve => setTimeout(resolve,wait));
