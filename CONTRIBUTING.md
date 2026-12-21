@@ -1,6 +1,6 @@
 # Git 操作與團隊協作指南
 
-本專案以 `main` 保存已整合的版本。每次開發一項功能時，從最新的 `main` 建立分支，完成後發出 Pull Request（PR），讓組員檢查修改並合併。
+本專案以 `main` 保存已整合的版本。接手既有功能時先找原分支，新功能才從最新的 `main` 開分支。完成後用 Pull Request（PR）讓組員檢查修改並合併。
 
 ## 第一次加入專案
 
@@ -30,18 +30,21 @@ New-Item -ItemType Directory -Force -Path datasets/State_Farm, datasets/Eyes_Yaw
 
 上述目錄由 `.gitignore` 排除。若要分享模型，可透過團隊共用空間提供檔案，並在 PR 註明模型版本、檔名和放置位置。
 
-## 依工作選擇分支
+## 三人怎麼接手
 
-| 工作 | 程式位置 | 分支名稱範例 |
-| --- | --- | --- |
-| YOLOv8 眼嘴偵測 | `src/fatigue/` | `feature/eye-detection` |
-| MobileNetV3 分心分類 | `src/distraction/` | `feature/distraction` |
-| 預警判斷與時間窗 | `src/warning/` | `feature/warning-timer` |
-| 監測畫面與警示顯示 | `src/ui/` | `feature/monitor-ui` |
-| 訓練與參數設定 | `training/`、`configs/` | `feature/training-config` |
-| 測試紀錄與操作說明 | `docs/` | `docs/test-guide` |
+從 [README 的功能表](README.md) 找程式入口。期中分工可調整，提交作者只代表歷史貢獻。每次按實際任務決定誰改、誰接收結果。可在分支交接或 PR 用一行說清楚。
 
-開始前先約定負責的檔案。若偵測、預警和介面會交換資料，先確認類別名稱、輸出格式與時間單位，並把約定記在 `docs/`。
+> 本次接手人或待認領 ｜ 要改的檔案 ｜ 交給哪個模組 ｜ 如何驗證 ｜ 分支或 PR
+
+只改模組內部且輸出相容時，照常開發和測試即可。遇到以下情況再協調。
+
+| 時機 | 要確認什麼 |
+| --- | --- |
+| 兩人正在改同一檔案 | 先核對分支與改動範圍，決定拆開修改或由一人整合 |
+| 要改共用輸入或輸出 | 列出舊值、新值和受影響的使用端。附一筆範例，說明舊版能否繼續讀取 |
+| 要串接、換人或合併 | 留下提交編號、測試命令、尚未驗證的項目。接手者用相同輸入重跑 |
+
+例如調整分心模型內部權重，可沿用原單幀輸出。若要改時間單位，先與預警和事件紀錄的接手者確認，避免同一段閉眼時間被算錯。
 
 ## 日常開發流程
 
@@ -50,7 +53,7 @@ New-Item -ItemType Directory -Force -Path datasets/State_Farm, datasets/Eyes_Yaw
 ### 使用 GitHub Desktop
 
 1. **開啟專案**。選擇 **File → Add local repository**，指定已下載的 `Final Project`。首次下載也可選 **File → Clone repository**。
-2. **同步並開分支**。在 **Current branch** 切換到 `main`，按 **Fetch origin**，若出現 **Pull origin** 就按下更新。再用 **New branch** 建立 `feature/distraction`。
+2. **同步分支**。按 **Fetch origin**。接手分心分類時從 **Current branch** 選取既有的 `feature/distraction`，有更新時按 **Pull origin**。開新功能才切回最新的 `main`，用 **New branch** 取新名稱。
 3. **提交修改**。在 **Changes** 勾選這次要交的程式，逐檔確認差異，填寫 **Summary**，再按 **Commit to feature/distraction**。這一步會先把版本存在本機。
 4. **推送分支**。首次按 **Publish branch**，後續按 **Push origin**。接著到 GitHub 開啟 PR。
 
@@ -62,12 +65,13 @@ New-Item -ItemType Directory -Force -Path datasets/State_Farm, datasets/Eyes_Yaw
 git status
 git switch main
 git pull --ff-only
-git switch -c feature/distraction
+git switch -c feature/new-task
 ```
 
-**繼續同一項工作。** 本機已建立分支時，使用以下指令接續開發，省略上面的新分支步驟。
+**接手現有工作。** 以下以已推送的分心分支為例，省略上面的新分支步驟。
 
 ```powershell
+git fetch origin
 git switch feature/distraction
 git pull --ff-only
 ```
@@ -88,6 +92,8 @@ git push -u origin feature/distraction
 首次推送的 `-u` 會建立本機與遠端分支的對應。後續每次修改都要重新執行 `git add`、檢查及 `git commit`，再用 `git push` 更新同一個 PR。
 
 ## 提出 PR 與整合
+
+當成果可以獨立使用、其他模組需要它，或準備聯合展示時，再評估是否合併。逐個分支列出要合到哪裡、能解決什麼、已測與未測項目，以及相依或衝突。檢查待合併的提交歷史，尤其留意本機路徑、權重和影像。即使 Git 能自動合併，仍需測試模組是否接得起來。待團隊確認後再合併。
 
 1. 前往 [Pull requests](https://github.com/JackyHongLC/Driver-Monitoring-System/pulls)，選 **New pull request**。確認 **base** 為 `main`，**compare** 為自己的功能分支。
 2. 在 **Files changed** 核對差異。這是公開專案，請檢查是否含有訓練影像、個人資料、金鑰或私人分享連結。
