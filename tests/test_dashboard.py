@@ -4,7 +4,7 @@ import unittest
 import cv2
 import numpy as np
 
-from src.dashboard import Dashboard, decode
+from src.dashboard import Dashboard, decode, parse_options
 from src.distraction.deployment import PROFILES
 from src.live import DriveSession
 
@@ -22,6 +22,24 @@ def observation(ms, eye="closed_eye", action=5, yawn=False):
 
 
 class TestDashboard(unittest.TestCase):
+    def test_pose_defaults_and_explicit_classifier(self):
+        args = parse_options([])
+        self.assertEqual(args.distraction_backend, "yolo-pose")
+        self.assertEqual((args.fatigue.name, args.pose_det.name, args.pose_model.name),
+                         ("best.pt", "yolo11n.pt", "yolo11n-pose.pt"))
+        self.assertEqual((args.min_score, args.max_gap_ms, args.min_yawn_ms, args.separation_ms,
+                          args.yawn_count), (.38, 600, 350, 300, 1))
+        old = parse_options(["--distraction", "model.engine"])
+        self.assertEqual((old.distraction_backend, old.min_score, old.yawn_count), ("classifier", .7, 2))
+        self.assertEqual(parse_options(["--min-score", ".6"]).min_score, .6)
+
+    def test_single_yawn_clears_when_mouth_evidence_ends(self):
+        session = DriveSession(min_count=1, min_yawn_ms=350, max_gap_ms=600)
+        for ms in (0, 200, 350, 500):
+            state = session.update(observation(ms, "open_eye", 0, True))
+            self.assertEqual(state["alerts"], ["yawn"] if ms >= 350 else [])
+        self.assertFalse(session.update(observation(600, "open_eye", 0))["alerts"])
+
     def test_independent_timers(self):
         session = DriveSession()
         for ms in range(0, 2100, 100):

@@ -29,7 +29,7 @@ document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.i
 const demos = {
   normal: { icon:'shield', color:'#57f5d1', title:'駕駛專注', hint:'留意前方路況' },
   eyes: { icon:'closed', color:'#ff7a80', title:'持續閉眼', hint:'請在安全處停車休息' },
-  yawn: { icon:'moon', color:'#ffbe68', title:'頻繁打哈欠', hint:'請安排時間休息' },
+  yawn: { icon:'moon', color:'#ffbe68', title:'偵測到打哈欠', hint:'請安排時間休息' },
   phone: { icon:'phone', color:'#ffae55', title:'使用手機', hint:'請將視線移回前方' },
   distraction: { icon:'wheel', color:'#ffae55', title:'駕駛分心', hint:'請將視線移回前方' },
   lost: { icon:'off', color:'#bdcaff', title:'臉部遮擋', hint:'停車後請確認鏡頭位置' },
@@ -250,7 +250,7 @@ function render() {
   if (finished) $('info').textContent = '請從影像來源重新開始。';
   const missing = finished || paused || live || mode === 'lost';
   $('eye').textContent = missing ? '—' : mode === 'eyes' ? '持續閉眼' : '睜眼';
-  $('mouth').textContent = missing ? '—' : mode === 'yawn' ? '頻繁' : '無';
+  $('mouth').textContent = missing ? '—' : mode === 'yawn' ? '打哈欠' : '無';
   $('behavior').textContent = missing ? '—' : mode === 'phone' ? '使用手機' : mode === 'distraction' ? '駕駛分心' : '雙手握方向盤';
 
   showDetails();

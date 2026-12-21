@@ -43,6 +43,10 @@ class YoloPoseDistractionTest(unittest.TestCase):
     SHAPE = (480, 640, 3)
     BOX = (200.0, 100.0, 440.0, 460.0)
 
+    def test_weak_phone_box_does_not_become_high_confidence_texting(self):
+        objects = [dict(cls=PHONE_CLASS, conf=.252, xyxy=(55, 300, 230, 485))]
+        self.assertEqual(classify_scene(objects, make_pose(), self.BOX, self.SHAPE, 0)["class_id"], "sam0")
+
     def test_normal_posture_and_valid_sam_dd_schema(self):
         out = classify_scene([], make_pose(), self.BOX, self.SHAPE, 100)
         self.assertEqual(out["class_id"], "sam0")

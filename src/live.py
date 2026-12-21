@@ -134,6 +134,7 @@ class DriveSession:
         yawns = dict(min_yawn_ms=min_yawn_ms, separation_ms=separation_ms,
                      window_ms=window_ms, min_count=min_count)
         self.pending = deque()
+        self.single_yawn = min_count == 1
         rows, self.fields = split_display(iter(self.pending.popleft, None), thresholds, yawns)
         self.warnings = preview(rows, **thresholds)
 
@@ -147,7 +148,8 @@ class DriveSession:
         alerts = []
         if eye and eye["state"] == "warning":
             alerts.append("eyes")
-        if mouth and mouth["frequent"] and mouth["state"] != "unknown":
+        if (mouth and mouth["frequent"] and mouth["state"] != "unknown"
+                and (not self.single_yawn or mouth["state"] in ("counted", "held"))):
             alerts.append("yawn")
         behavior = "未啟用"
         if side:

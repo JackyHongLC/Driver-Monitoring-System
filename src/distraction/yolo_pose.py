@@ -126,7 +126,8 @@ def classify_scene(objects, keypoints, person_box, frame_shape, timestamp_ms):
     shoulder_y = sum(p[1] for p in shoulders) / len(shoulders) if shoulders else None
 
     # 1. Cell phone detected -> call (near ear) or texting/holding phone.
-    phones = [o for o in objects if o["cls"] == PHONE_CLASS and o["conf"] >= 0.22]
+    # Reject weak object matches before the action heuristic raises their score.
+    phones = [o for o in objects if o["cls"] == PHONE_CLASS and o["conf"] >= 0.38]
     if phones:
         best_phone = max(phones, key=lambda o: o["conf"])
         x1, y1, x2, y2 = best_phone["xyxy"]

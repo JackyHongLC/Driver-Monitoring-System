@@ -357,3 +357,9 @@
 - 驗證：Windows、Python 3.12、PyTorch 2.7.1+cu128、Ultralytics 8.4.250 執行 `python -m unittest discover -s tests`，238 項通過（含新增 8 項 `test_yolo_pose.py`）；`test_train_fatigue.py` 未測，因本機環境未安裝 `PyYAML`。以雙 Logitech C270 實測 `src.dashboard --distraction-backend yolo-pose --min-score 0.38 --min-yawn-ms 350 --separation-ms 300 --yawn-count 1 --max-gap-ms 600` 驗證閉眼、哈欠與側面分心。
 - Jetson 實機紀錄：於 Jetson Orin Nano Super 4GB（`p3767-0005`、L4T R36.4.3、CUDA 12.6、TensorRT 10.7.0、`MAXN_SUPER`）完成側面 TensorRT FP16 引擎建置與驗收——三方比對 4/4 最高分類一致（Python TRT vs `trtexec` 機率最大差 `8.83e-7`），單引擎測速 `892.55 FPS`（`latencyMs` P50 `1.18 ms`）；雙 C270 實跑 `src.live`（`best.pt`＋側面 TRT 引擎）40/40 有效配對、`grab_to_decision_ms` P50 `98.5 ms`；另實測同時載入 `best.pt`＋`yolo11n.pt`＋`yolo11n-pose.pt`（PyTorch FP16）共佔用系統 RAM 約 1,385 MiB（剩餘 ~879 MiB）、30 輪平均 `83.0 ms`（`12.0 FPS`）。
 - 下一步：請組員審查 `yolo-pose` 提案是否併入主線並確認實車門檻；板端尚未將 `yolo11n` 與 `yolo11n-pose` 轉成 TensorRT 引擎，也待更新板端分支並錄製雙鏡頭實車 Demo。
+
+### 2026-12-21｜行車辨識｜feature/pose-dashboard
+
+- 後續網頁修正以 hanhan0402 的 d1d5dd0 為基準，固定採用 best.pt、yolo11n.pt 與 yolo11n-pose.pt 和該次實測設定。兩份 YOLO11 為官方預訓練檔，未另行訓練。保留原分支與 test/drive-ui，該分支專屬的雙路檢查頁未合入。
+- 套用組員設定後用兩支 C270 取像 5 秒，640×480 共 39 組，約 7.6 組／秒，後端耗時中位數 116.8 毫秒，無警示。只記錄統計，無人工標註。
+- 後續修正低分手機框造成的傳訊息誤報、單次哈欠提示與解除。原誤報截圖和內建圖片複測均未報手機，遮眼截圖正面仍無法判讀。245 項測試通過。實體鏡頭尚未複測修正後的手機與哈欠召回率，下一步檢查遠距離手機、遮擋和摸耳誤報。

@@ -133,23 +133,40 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(json.dumps(result).encode(), "application/json")
 
 
-def main():
+def parse_options(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fatigue", type=Path, default=Path("weights/best.pt"))
-    parser.add_argument("--distraction", type=Path, default=Path("weights/distraction-sam-dd-20261211.pt"))
-    parser.add_argument("--distraction-backend", choices=("classifier", "yolo-pose"), default="classifier")
+    parser.add_argument("--distraction", type=Path)
+    parser.add_argument("--distraction-backend", choices=("classifier", "yolo-pose"))
     parser.add_argument("--pose-det", type=Path, default=Path("weights/yolo11n.pt"))
     parser.add_argument("--pose-model", type=Path, default=Path("weights/yolo11n-pose.pt"))
-    parser.add_argument("--min-score", type=float, default=0.7)
+    parser.add_argument("--min-score", type=float)
     parser.add_argument("--eye-ms", type=int, default=1000)
     parser.add_argument("--distraction-ms", type=int, default=2000)
-    parser.add_argument("--max-gap-ms", type=int, default=350)
-    parser.add_argument("--min-yawn-ms", type=int, default=500)
-    parser.add_argument("--separation-ms", type=int, default=400)
-    parser.add_argument("--yawn-count", type=int, default=2)
+    parser.add_argument("--max-gap-ms", type=int)
+    parser.add_argument("--min-yawn-ms", type=int)
+    parser.add_argument("--separation-ms", type=int)
+    parser.add_argument("--yawn-count", type=int)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda:0"), default="auto")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.distraction_backend == "yolo-pose" and args.distraction:
+        parser.error("--distraction 僅適用於 classifier")
+    if not args.distraction_backend:
+        args.distraction_backend = "classifier" if args.distraction else "yolo-pose"
+    pose = args.distraction_backend == "yolo-pose"
+    if not pose and not args.distraction:
+        args.distraction = Path("weights/distraction-sam-dd-20261211.pt")
+    for key, default in dict(min_score=.38 if pose else .7, max_gap_ms=600 if pose else 350,
+                             min_yawn_ms=350 if pose else 500, separation_ms=300 if pose else 400,
+                             yawn_count=1 if pose else 2).items():
+        if getattr(args, key) is None:
+            setattr(args, key, default)
+    return args
+
+
+def main():
+    args = parse_options()
     import torch
     device = args.device
     if device == "auto":
