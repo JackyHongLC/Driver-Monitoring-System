@@ -140,6 +140,22 @@ function reading() {
   return {...monitoring, hint:details.join(' · ')};
 }
 
+function homeMessage(state) {
+  const title = '偵測到分心行為';
+  if (capture && !paused && result) {
+    const action = result.behavior;
+    if (action && !['未啟用','無法判讀','正常駕駛'].includes(action)) {
+      const other = result.alerts.filter(id => id !== 'phone' && id !== 'distraction');
+      if (other.length) return {...state, hint:[...other.slice(1).map(id => demos[id].title), title].join(' · ')};
+      return {...(result.alerts.includes('phone') ? demos.phone : demos.distraction), title, hint:action};
+    }
+  }
+  if (!capture && (state === demos.phone || state === demos.distraction)) {
+    return {...state, title, hint:state === demos.phone ? state.title : state.hint};
+  }
+  return state;
+}
+
 function tick() {
   $('now').textContent = new Date().toTimeString().slice(0,5);
   const duration = capture?.files ? capture.position : elapsed + (paused || finished ? 0 : performance.now() - start);
@@ -209,11 +225,13 @@ function render() {
   $('pause').disabled = !!finished || !!capture && !capture.ready;
   $('frameSwitch').disabled = !!capture || live;
   const normal = state === demos.normal;
-  document.documentElement.style.setProperty('--accent', state.color);
+  const home = homeMessage(state);
+  document.documentElement.style.setProperty('--accent', $('home').hidden ? state.color : home.color);
   document.body.classList.toggle('low', dim);
-  $('symbol').innerHTML = icon(state.icon);
-  $('headline').textContent = state.title;
-  $('advice').textContent = state.hint;
+  $('symbol').innerHTML = icon(home.icon);
+  $('headline').textContent = home.title;
+  $('headline').classList.toggle('long',home.title.length > 5);
+  $('advice').textContent = home.hint;
   $('backdrop').hidden = !normal;
   $('road').hidden = !!capture || live || normal;
   video.hidden = !live;
