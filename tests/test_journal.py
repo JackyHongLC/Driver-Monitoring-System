@@ -62,14 +62,51 @@ class TestJournal(unittest.TestCase):
             if grade == 1:
                 self.assertFalse(self.db.read(drive=data["drive"])[0]["saved"])
         self.eye = "open_eye"
-        self.assertEqual(self.submit(9100)["levels"], {})
+        self.assertEqual(self.submit(9100)["levels"], {"eyes": 3})
+        self.assertEqual(self.submit(9600)["levels"], {"eyes": 3})
+        self.assertEqual(self.submit(10100)["levels"], {})
         restored = Journal(self.path)
         drive, = restored.read()
-        self.assertEqual(drive["duration"], 4100)
+        self.assertEqual(drive["duration"], 5100)
         event, = restored.read(drive=drive["id"])
         self.assertEqual([event[k] for k in ("start", "warned", "escalated", "last", "level")],
                          [0, 1000, 4000, 4000, 3])
         self.assertAlmostEqual(self.brightness(restored, event), 80, delta=3)
+
+    def test_repeated_short_anomalies_trigger_and_persist_ratios(self):
+        for ms in range(0, 10100, 100):
+            self.eye = "closed_eye" if ms % 1000 < 200 else "open_eye"
+            self.action = 5 if ms % 1000 < 300 else 0
+            result = self.submit(ms)
+        self.assertEqual(result["levels"], {"eyes": 2, "side": 2})
+        self.assertEqual(result["alerts"], ["perclos", "frequent"])
+        rows = [r for r in self.db.read(drive=result["drive"]) if r["level"] >= 2]
+        self.assertEqual({r["reason"] for r in rows}, {"閉眼率偏高", "分心占比偏高"})
+        self.assertTrue(all(r["saved"] for r in rows))
+
+    def test_lost_view_does_not_need_a_snapshot_or_count_as_closed(self):
+        for ms in range(0, 2100, 100):
+            result = self.submit(ms, front=0)
+        self.assertEqual(result["levels"], {"lost": 2})
+        self.assertNotIn("storage_error", result)
+        self.assertEqual(result["metrics"]["front"]["missing_ms"], 2000)
+        self.assertIsNone(result["progress"]["eye_ms"])
+        event, = self.db.read(drive=result["drive"])
+        self.assertEqual((event["kind"], event["warned"], event["saved"]), ("lost", 2000, 0))
+
+    def test_recovery_does_not_escalate_or_duplicate_snapshot(self):
+        self.eye = "closed_eye"
+        for ms in range(0, 3800, 100):
+            self.submit(ms)
+        self.eye = "open_eye"
+        for ms in range(3800, 4300, 100):
+            result = self.submit(ms)
+            self.assertEqual(result["levels"], {"eyes": 2})
+        self.eye = "closed_eye"
+        result = self.submit(4300)
+        self.assertEqual(result["levels"], {"eyes": 3})
+        event, = self.db.read(drive=result["drive"])
+        self.assertEqual((event["warned"], event["escalated"]), (1000, 4300))
 
     def test_independent_camera_video_and_unlogged_demo(self):
         self.eye = "closed_eye"

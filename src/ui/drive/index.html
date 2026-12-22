@@ -72,6 +72,8 @@
           <button class="flip" hidden></button>
           <button class="camera"></button>
         </div>
+        <div class="metricLine" data-metric="front" hidden><span></span><b></b><small></small></div>
+        <div class="metricLine" data-metric="side" hidden><span></span><b></b><small></small></div>
         <p id="info"></p>
       </div>
     </div>
@@ -95,6 +97,7 @@
           <div class="readout"><div>眼睛<b id="eyeResult"></b></div><div>打哈欠<b id="mouthResult"></b></div></div>
           <div class="level">閉眼持續時間<span id="eyeTime"></span></div>
           <progress aria-label="閉眼警示進度" id="eyeBar"></progress>
+          <div class="metricLine" data-metric="front" hidden><span></span><b></b><small></small></div>
         </article>
         <article id="sideCard">
           <h2><i data-icon="wheel"></i>側面 · 分心<span id="sideStatus"></span></h2>
@@ -106,6 +109,7 @@
           <div class="readout"><div>駕駛動作<b id="actionResult"></b></div><div>分心警示<b id="sideAlert"></b></div></div>
           <div class="level">分心持續時間<span id="sideTime"></span></div>
           <progress aria-label="分心警示進度" id="sideBar"></progress>
+          <div class="metricLine" data-metric="side" hidden><span></span><b></b><small></small></div>
         </article>
       </div>
       <div class="verdict"><i data-icon="focus"></i><div><strong id="summary" role="status"></strong>

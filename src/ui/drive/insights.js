@@ -1,10 +1,35 @@
 // UI values come from the latest completed inference, never the preview frame rate.
 const severityNames = ['','注意','警告','強化警示'];
-const eventNames = {eyes:'閉眼',yawn:'哈欠',side:'分心'};
+const eventNames = {eyes:'閉眼',yawn:'哈欠',side:'分心',lost:'正面遺失',sideLost:'側面遺失'};
 const frameTimes = [];
 let redAt = null, lastDrive = null;
 
+const metricRows = Array.from(document.querySelectorAll('[data-metric]'));
+function updateMetrics(data) {
+  const metrics=data?.metrics, activeAlerts=data?.active_warnings||{};
+  for (const row of metricRows) {
+    const view=row.dataset.metric, front=view==='front', m=metrics?.[view];
+    row.hidden=!m;
+    if (!m) continue;
+    const warning=(front ? [activeAlerts.lost,activeAlerts.eyes,activeAlerts.yawn] :
+      [activeAlerts.sideLost,activeAlerts.side]).find(a=>a?.recovery_ms!=null);
+    const ratio=m.ratio==null ? '—' : (m.ratio*100).toFixed(1)+'%';
+    const limit=Math.round(m.threshold*100)+'%';
+    const label=(front?'閉眼率 PERCLOS':'分心占比')+' · '+metrics.window_ms/1000+' 秒';
+    const progress=m.ready ? '有效 '+(m.valid_ms/1000).toFixed(1)+' 秒' :
+      m.valid_ms<metrics.minimum_ms ? '累積 '+(m.valid_ms/1000).toFixed(1)+' / '+metrics.minimum_ms/1000+' 秒' :
+        '有效觀測不足 60%';
+    const status=m.missing_count ? '未判讀 '+m.missing_count+' 幀 · '+(m.missing_ms/1000).toFixed(1)+' 秒' :
+      warning ? '恢復確認 '+(warning.recovery_ms/1000).toFixed(1)+' / '+metrics.recovery_ms/1000+' 秒' : progress;
+    row.dataset.warn=m.missing_count>0 || (m.ready && m.ratio>=m.threshold);
+    row.children[0].textContent=label;
+    row.children[1].textContent=ratio+' / '+limit;
+    row.children[2].textContent=status;
+  }
+}
+
 function resetDrive() {
+  updateMetrics(null);
   frameTimes.length=0;
   redAt=null;
   lastDrive=null;
@@ -15,6 +40,7 @@ function resetDrive() {
 function updateDrive(data) {
   if (lastDrive!==data.drive) resetDrive();
   lastDrive=data.drive;
+  updateMetrics(data);
   const t=performance.now();
   const checks=Object.values(data.checks||{});
   frameTimes.push({t,valid:checks.length>0 && checks.every(c=>c.valid)});
@@ -30,7 +56,12 @@ function updateDrive(data) {
   document.body.dataset.level=level;
   $('severity').hidden=!level && !data.storage_error;
   $('severity').textContent=data.storage_error?'儲存失敗':level?
-    'L'+level+' '+severityNames[level]+' · '+Object.keys(levels).filter(k=>levels[k]===level).map(k=>eventNames[k]).join(' / '):'';
+    'L'+level+' '+severityNames[level]+' · '+Object.keys(levels).filter(k=>levels[k]===level).map(k=>{
+      const a=data.active_warnings?.[k];
+      if (a?.recovery_ms!=null) return eventNames[k]+'恢復確認';
+      if (a?.held) return eventNames[k]+'待確認';
+      return a?.id==='perclos' || a?.id==='frequent' ? a.reason : eventNames[k];
+    }).join(' / '):'';
   if (level===3) {
     if ((redAt===null || t-redAt>=1800)) {
       if (sound && data.alerts.every(id=>active.some(e=>e.id===id))) beep(3);
@@ -111,6 +142,7 @@ async function showReport(trip) {
   const pct=ms=>100*ms/total;
   const bars=Object.entries(eventNames).map(([kind,name])=>{
     const items=rows.filter(e=>e.kind===kind);
+    if (!items.length && ['lost','sideLost'].includes(kind)) return '';
     const duration=items.reduce((s,e)=>s+e.last-e.start,0);
     return '<div class="metric">'+name+' · '+items.length+' 次 <strong>'+seconds(duration)+'</strong>'+
       '<div class="track">'+items.map(e=>'<span data-grade="'+e.level+'" style="--start:'+pct(e.start)+'%;width:'+pct(e.last-e.start)+'%"></span>').join('')+'</div></div>';

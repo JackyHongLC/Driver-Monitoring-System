@@ -77,8 +77,8 @@ function updateCheck() {
   $('actionResult').textContent = display(data?.behavior);
   const progress = data?.progress;
   const side = progress?.distraction_ms;
-  const warning = data?.alerts.some(id => id === 'phone' || id === 'distraction');
-  $('sideAlert').textContent = !capture || side == null ? '—' : warning ? '已觸發' :
+  const warning = data?.alerts.some(id => id === 'phone' || id === 'distraction' || id === 'frequent');
+  $('sideAlert').textContent = !capture ? '—' : data?.active_warnings?.side?.recovery_ms!=null ? '恢復確認' : side == null ? '—' : warning ? '已觸發' :
     data.behavior === '正常駕駛' ? '未觸發' : '計時中';
   meter('eye',capture && progress?.eye_ms,progress?.limits.eye_ms);
   meter('side',capture && side,progress?.limits.distraction_ms);

@@ -61,3 +61,15 @@ main, #history, #reports, #analysis { min-width:0 }
 #settings .speakerRow { flex-wrap:wrap; padding-block:.6em; height:auto }
 #speaker { color:inherit; font:inherit; font-size:.86em; background:#10304a; border:1px solid var(--line); border-radius:.6em; min-width:0; max-width:100%; padding:.55em; margin-left:auto }
 #speakerNote { font-size:.82em; color:var(--soft); margin:.4em 0 .75em }
+.metricLine { display:flex; align-items:baseline; gap:.45em .85em; flex-wrap:wrap;
+  font-size:.86em; font-variant-numeric:tabular-nums; color:var(--soft);
+  margin-top:.85em; padding-top:.75em; border-top:1px solid var(--line) }
+.metricLine[hidden] { display:none }
+.metricLine b { color:var(--tint,var(--green)); white-space:nowrap }
+.metricLine small { margin-left:auto; font-size:.95em }
+.metricLine[data-warn="true"] :is(b,small) { color:#ffbf71 }
+@media(min-width:741px) and (max-height:840px) {
+  #check:has(.metricLine:not([hidden])) .feed { max-height:29vh }
+  #check .readout { margin:.55em 0 }
+  #check .verdict { margin-top:.6em }
+}

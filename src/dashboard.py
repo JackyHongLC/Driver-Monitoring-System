@@ -3,6 +3,7 @@ import argparse
 import sqlite3
 import re
 from .journal import Journal
+from .warning.drive import WarningPolicy
 from . import alert_audio
 import base64
 from collections import OrderedDict
@@ -59,7 +60,8 @@ def decode(sample):
 
 
 class Dashboard:
-    def __init__(self, fatigue, distraction, *, session_options=None, journal=None, parallel=False):
+    def __init__(self, fatigue, distraction, *, session_options=None, journal=None, parallel=False, policy=None):
+        self.policy = policy or WarningPolicy()
         self.journal = journal
         self.runtime = None
         self.session_options = dict(session_options or {})
@@ -111,7 +113,8 @@ class Dashboard:
                 front, side = (decode(data[name]) if name in views else None for name in ("front", "side"))
                 row = observe(front, side, face_fn, side_fn)
             previous = self.sessions.pop(key, None)
-            session = previous[1] if previous and previous[0] == views else DriveSession(**self.session_options)
+            session = previous[1] if previous and previous[0] == views else DriveSession(
+                policy=self.policy if source else None, **self.session_options)
             result = session.update(row)
             result["checks"] = checks
             if self.runtime:
@@ -238,9 +241,21 @@ def parse_options(argv=None):
     parser.add_argument("--min-yawn-ms", type=int)
     parser.add_argument("--separation-ms", type=int)
     parser.add_argument("--yawn-count", type=int)
+    parser.add_argument("--ratio-window-ms", type=int, default=30000)
+    parser.add_argument("--ratio-min-ms", type=int, default=10000)
+    parser.add_argument("--perclos-threshold", type=float, default=.20)
+    parser.add_argument("--distraction-ratio", type=float, default=.30)
+    parser.add_argument("--recovery-ms", type=int, default=1000)
+    parser.add_argument("--missing-ms", type=int, default=2000)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda:0"), default="auto")
     args = parser.parse_args(argv)
+    try:
+        args.policy = WarningPolicy(window_ms=args.ratio_window_ms, minimum_ms=args.ratio_min_ms,
+                                    perclos=args.perclos_threshold, distracted=args.distraction_ratio,
+                                    recovery_ms=args.recovery_ms, missing_ms=args.missing_ms)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.distraction_backend == "yolo-pose" and args.distraction:
         parser.error("--distraction 僅適用於 classifier")
     if not args.distraction_backend:
@@ -305,7 +320,7 @@ def main():
         fatigue_fn, side_fn = load_predictors(args.fatigue, args.distraction, device=device)
     dashboard = Dashboard(fatigue_fn, side_fn, session_options=session_options,
                           journal=Journal(Path("results/drives.sqlite3")),
-                          parallel=bool(args.trt_dir and not args.standard_trt))
+                          policy=args.policy, parallel=bool(args.trt_dir and not args.standard_trt))
     if args.trt_dir:
         dashboard.runtime = 'TensorRT FP16'
     elif args.distraction_backend == 'yolo-pose' and all(

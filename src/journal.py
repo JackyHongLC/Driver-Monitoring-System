@@ -7,6 +7,7 @@ from threading import local
 import cv2
 
 NAMES = {'eyes': '持續閉眼', 'yawn': '打哈欠', 'side': '分心'}
+NOTICE_MS = {'eyes': 300, 'lost': 500, 'sideLost': 500}
 
 
 class Journal:
@@ -91,6 +92,15 @@ class Recording:
         if data['behavior'] not in ('未啟用', '無法判讀', '正常駕駛'):
             signals['side'] = (data['behavior'], bool({'phone','distraction'} & set(alerts)),
                                progress['distraction_ms'])
+        active = data.get('active_warnings', {})
+        for view, kind in [('front', 'lost'), ('side', 'sideLost')]:
+            metrics = data.get('metrics', {}).get(view)
+            if metrics and metrics['missing_count']:
+                reason = '正面眼睛無法判讀' if view == 'front' else '側面駕駛無法判讀'
+                signals[kind] = (reason, False, metrics['missing_ms'])
+        # Retain one event through brief recoveries, even as raw labels change.
+        for kind, alert in active.items():
+            signals[kind] = (alert['reason'], True, None)
         valid = all(v['valid'] for v in data['checks'].values())
         current = {}
         snapshots = {}
@@ -102,27 +112,31 @@ class Recording:
                                                  escalated=None, level=1, reason=reason)
             if warning and event['warned'] is None:
                 event.update(warned=now, level=2, reason=reason)
-                snapshots[event['id']] = images.get('side' if kind == 'side' else 'front')
-            if warning and event['level'] == 2 and now - event['warned'] >= 3000:
+                source = 'side' if kind in ('side', 'sideLost') else 'front'
+                snapshots[event['id']] = images.get(source)
+            if not active.get(kind, {}).get('held'):
+                event['last'] = now
+            if warning and event['level'] == 2 and event['last'] - event['warned'] >= 3000:
                 event.update(escalated=now, level=3)
             current[kind] = event
         # Warnings still work if the disk is full or temporarily unavailable.
         self.active = current
         data['drive'] = self.id
-        data['levels'] = {k:v['level'] for k,v in current.items()
-                          if k != 'eyes' or v['level'] > 1 or now-v['start'] >= 300}
+        data['levels'] = {k: v['level'] for k, v in current.items()
+                          if v['level'] > 1 or now - v['start'] >= NOTICE_MS.get(k, 0)}
 
         photos = {}
         for key, image in snapshots.items():
-            if image is not None:
-                try:
-                    ok, buf = cv2.imencode('.jpg', image, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                except cv2.error:
-                    ok = False
-                if ok:
-                    photos[key] = buf.tobytes()
-                    continue
-            data['storage_error'] = True
+            if image is None:
+                continue  # Disconnected camera, no snapshot exists.
+            try:
+                ok, buf = cv2.imencode('.jpg', image, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            except cv2.error:
+                ok = False
+            if ok:
+                photos[key] = buf.tobytes()
+            else:
+                data['storage_error'] = True
 
         # Keep JPEGs separate to avoid rewriting them on every observation.
         with self.journal.writer() as db:
@@ -138,6 +152,6 @@ class Recording:
                     VALUES(?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(id) DO UPDATE SET last=excluded.last, level=excluded.level,
                     reason=excluded.reason, warned=excluded.warned, escalated=excluded.escalated""",
-                    (event['id'], self.id, kind, event['reason'], event['start'], now,
+                    (event['id'], self.id, kind, event['reason'], event['start'], event['last'],
                      level, event['warned'], event['escalated']))
             db.executemany("INSERT INTO photos VALUES(?,?)", photos.items())

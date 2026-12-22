@@ -45,7 +45,18 @@ let pendingCamera = null, capture = null, result = null;
 let active = [], finished = null;
 const monitoring = {icon:'face',color:'#79d4ff',title:'辨識中',hint:'點駕駛狀態查看詳情'};
 
+const extraAlerts = {
+  perclos:{...demos.eyes,title:'閉眼率偏高'},
+  frequent:{...demos.distraction,title:'分心占比偏高'},
+  lost:{...demos.lost,title:'正面眼睛無法判讀'},
+  sideLost:{...demos.lost,title:'側面駕駛無法判讀'}
+};
 function alertMessage(id,data) {
+  const a=Object.values(data?.active_warnings||{}).find(item=>item.id===id);
+  const item=extraAlerts[id] || demos[id];
+  if (a?.recovery_ms!=null) return {...item,title:'恢復確認中',hint:a.reason+' · 等待狀態穩定'};
+  if (a?.held) return {...item,title:'等待有效畫面',hint:a.reason+' · 尚未解除'};
+  if (extraAlerts[id]) return item;
   return id === 'phone' && data?.behavior === '講電話' ? {...demos.phone,title:'講電話'} : demos[id];
 }
 
@@ -60,12 +71,15 @@ function alerts(ids,source,time) {
   if (added.length && sound) beep(document.body.dataset.level === "3" ? 3 : 2);
 }
 
+function alertState(data) {
+  return Object.values(data.active_warnings||{}).map(a=>[a.id,a.held,a.recovery_ms!=null].join()).join('|');
+}
 function startReading() {
   resetDrive();
   capture.run((data,ms) => {
     const time = capture.files ? new Date(ms).toISOString().slice(11,19) : new Date().toTimeString().slice(0,8);
     const changed = !result || ['eye','mouth','behavior'].some(k => result[k] !== data[k])
-      || result.alerts.join() !== data.alerts.join();
+      || result.alerts.join() !== data.alerts.join() || alertState(result)!==alertState(data);
     result = data;
     updateDrive(data);
     alerts(data.alerts,capture.name,time);
@@ -153,6 +167,7 @@ function reading() {
 function homeMessage(state) {
   const title = '偵測到分心行為';
   if (capture && !paused && result) {
+    if (result.alerts.some(id=>extraAlerts[id]) || Object.values(result.active_warnings||{}).some(a=>a.held)) return state;
     if (result.mouth === '打哈欠' && !result.alerts.includes('eyes') && !result.alerts.includes('yawn')) {
       return {...demos.yawn, title:'偵測到打哈欠', hint:'請留意精神狀態'};
     }

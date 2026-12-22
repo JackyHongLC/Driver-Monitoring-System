@@ -15,6 +15,7 @@ from .monitor import load_predictors, observe
 from .ui.display import window
 from .ui.warnings import split_display, yawn_options
 from .warning.onsets import WarningOnsets
+from .warning.drive import DriveWarnings
 from .warning.replay import add_thresholds, preview, validate_thresholds
 from .warning.yawns import add_yawn_thresholds
 
@@ -128,7 +129,8 @@ class DriveSession:
 
     def __init__(self, *, eye_ms=1000, distraction_ms=2000, max_gap_ms=350,
                  min_score=0.7, min_yawn_ms=500, separation_ms=400,
-                 window_ms=30000, min_count=2, yawn_score=None):
+                 window_ms=30000, min_count=2, yawn_score=None, policy=None):
+        self.drive_warnings = DriveWarnings(policy, max_gap_ms) if policy else None
         thresholds = dict(eye_ms=eye_ms, distraction_ms=distraction_ms,
                           max_gap_ms=max_gap_ms, min_score=min_score)
         yawns = dict(min_yawn_ms=min_yawn_ms, separation_ms=separation_ms,
@@ -165,12 +167,15 @@ class DriveSession:
         eyes = {"unknown": "無法判讀", "clear": "睜眼", "pending": "閉眼", "warning": "持續閉眼"}
         mouths = {"unknown": "無法判讀", "idle": "未見", "separating": "未見",
                   "pending": "疑似", "held": "打哈欠", "counted": "打哈欠"}
-        return dict(eye=eyes[eye["state"]] if eye else "未啟用",
+        data = dict(eye=eyes[eye["state"]] if eye else "未啟用",
                     mouth=mouths[mouth["state"]] if mouth else "未啟用",
                     behavior=behavior, alerts=alerts,
                     progress=dict(eye_ms=eye and eye["elapsed_ms"],
                                   distraction_ms=side and side["elapsed_ms"],
                                   yawns=mouth and mouth["count"], limits=self.limits))
+        if self.drive_warnings:
+            self.drive_warnings.apply(data, warning)
+        return data
 
 
 def main():

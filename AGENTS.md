@@ -29,10 +29,10 @@
 | 雙鏡頭 [取像](src/cameras.py) 與 [推論](src/live.py) | [試跑提案](README.md#雙鏡頭推論試跑提案)可另存雙路觀測，分路統計取樣間隔與預警運算完成時的延遲 | 實機確認鏡頭位置、時間差、斷線處理與顯示及寫檔的影響 |
 | 疲勞偵測 `src/fatigue/` | 整合分支收錄[眼嘴訓練與獨立試跑](README.md#單獨測正面鏡頭或訓練眼嘴模型)，雙路使用單幀轉接 | 用有標註的同步實拍核對眼嘴框、缺幀與預警 |
 | 分心分類 `src/distraction/` | 已提供 [SAM-DD 側拍推論權重](docs/distraction.md#已訓練的側拍權重)，可用 [Tester 分析](docs/distraction.md#tester-分心計時前的單幀分析)核對進入分心計時的單幀訊號 | 用實拍比對低頭誤判、右手傳訊息漏判及預警時間 |
-| 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可分路計時、[回查側面動作](README.md#回查分心持續時間與警示起點)及[比對人工標註](README.md#用人工標註核對分心警示) | 以同步實拍及獨立標註核對誤報與未確認片段 |
+| 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可分路計時、[回查側面動作](README.md#回查分心持續時間與警示起點)及[比對人工標註](README.md#用人工標註核對分心警示) | [即時比例、遺失及恢復](README.md#閉眼率分心占比與恢復確認)已上板，待以標註片段核對門檻與誤報 |
 | 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | 即時面板與回放共用[哈欠候選計次](README.md#從正面觀測試算哈欠次數提案)，只供對照 | 用實拍核對遮擋及分隔條件 |
-| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可看動作、分數和哈欠候選。回放支援警示統計、跳轉和[人工標註篩選](README.md#用人工標註核對分心警示)。[行車守護](src/ui/drive/index.html)支援[單雙鏡頭辨識與影片回放](README.md#啟動行車守護)、[辨識框、FPS、分級警示與本機事件報告](README.md#板端事件與報告) | [板端紅色長音](README.md#切換加速與提示音)已驗證 Jabra 路由，待校時、實聽及實拍核對 |
-| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測。[匯出](docs/distraction.md#3-單張推論與匯出)比對失敗會保留原檔。[引擎三方比對](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)僅經模擬。已補[正面 ONNX 與雙路板端啟動](docs/jetson.md) | [雙 YOLO 並行實測](docs/jetson.md#雙路並行與紅色長音實測)雙路檢查 14.96、15.44 FPS。待有標註資料核對精度與長時熱穩定性 |
+| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可看動作、分數和哈欠候選。回放支援警示統計、跳轉和[人工標註篩選](README.md#用人工標註核對分心警示)。[行車守護](src/ui/drive/index.html)支援[單雙鏡頭辨識與影片回放](README.md#啟動行車守護)、[辨識框、FPS、分級警示與本機事件報告](README.md#板端事件與報告) | [板端紅色長音](README.md#切換加速與提示音)已驗證 Jabra 路由。新增比例和恢復進度，待實聽及實拍核對 |
+| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測。[匯出](docs/distraction.md#3-單張推論與匯出)比對失敗會保留原檔。[引擎三方比對](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)僅經模擬。已補[正面 ONNX 與雙路板端啟動](docs/jetson.md) | [四項預警整合後實測](docs/jetson.md#四項預警整合後的雙鏡頭實測)雙路檢查 13.76 至 15.37 FPS，待核對精度及長時穩定性 |
 
 ## 跨模組約定
 
@@ -403,3 +403,10 @@
 - 介面：桌面沿用 `--trt-dir`。另加 `--standard-trt` 可用舊推論路徑。雙鏡頭要求各 640 × 480、最高 20 FPS，面板只計所選鏡頭皆有效的完成組數。L3 持續時每隔至少 1.8 秒重響。保留兩次複查、原輸入尺寸、分級門檻和既有資料。
 - 驗證：Windows 全套 264 項、Orin 相關 97 項通過。同設定雙路檢查從 4.91 到 14.96 FPS，重測 15.44 FPS。固定 30 組重播三輪的四個狀態和框類別順序皆一致。Jabra 音訊路由與靜音測試通過，詳見[量測條件](docs/jetson.md#雙路並行與紅色長音實測)。
 - 下一步：請介面組員在實體喇叭確認紅色長音，辨識組員用標註資料核對遮擋、低光與手機誤報，部署組員長時間觀察熱穩定度、資料庫空間與板端時鐘。本次未測長時間運作、實體螢幕刷新及現場音量。
+
+### 2026-12-22｜比例警示、遺失與解除緩衝｜codex/orin-warning-windows（基於 main 2feae83）｜待整合
+
+- 變更：新增 `src/warning/drive.py`，網頁即時辨識和影片回放共用兩路時間窗、遺失計數與恢復狀態。駕駛狀態和雙路檢查顯示比例與恢復進度，行車紀錄與 CSV 保留警示原因。
+- 介面提案：`/camera`、`/video` 增加 metrics、active_warnings 和四個提醒代碼。原單幀與離線 JSONL 維持相容。詳見[設定](README.md#閉眼率分心占比與恢復確認)。比例由有效時長計算，未啟用的鏡頭不計遺失，無有效影像時不存假照片。
+- 驗證：Windows 全套 272 項、Orin 105 項相關測試通過。無頭 Chromium 合成資料驗證雙路比例警示、升級、恢復及缺幀。雙 C270 實測 15.37、13.76、15.35 FPS，包含儲存與畫面更新，詳見[量測條件與限制](docs/jetson.md#四項預警整合後的雙鏡頭實測)。
+- 下一步：辨識與預警組員請用有標註的遮擋、眨眼和短暫分心片段核對比例門檻及解除時機。介面與部署組員請確認同名攝影機順序、板端時鐘和長時間運作。未測實車準確度、長時間穩定性或本輪喇叭實聽。
