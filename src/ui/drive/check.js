@@ -122,6 +122,7 @@ document.getElementById('frontFeed').onclick = event => {
 };
 
 function resetReading() {
+  resetDrive();
   result = null;
   active = [];
   render();

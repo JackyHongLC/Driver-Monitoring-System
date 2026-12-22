@@ -55,7 +55,7 @@ class Capture {
     this.inputs = selections;
     this.selected = selections[0][0];
     this.name = files ? '影片回放' : '即時辨識';
-    this.canvas = document.createElement('canvas');
+    this.canvases = new WeakMap();
     this.controller = new AbortController();
     this.videos = new Map();
     this.position = 0;
@@ -78,7 +78,11 @@ class Capture {
         await ready;
         if (!Number.isFinite(v.duration) || !v.duration) throw new Error();
       } else {
-        const video = input === 'auto' ? true : {deviceId:{exact:input}};
+        // Two uncompressed C270 streams share the Orin's USB 2.0 hub.
+        const video = input === 'auto' ? {} : {deviceId:{exact:input}};
+        if (this.inputs.length === 2) {
+          Object.assign(video,{width:{ideal:640},height:{ideal:480},frameRate:{ideal:20,max:20}});
+        }
         const stream = await navigator.mediaDevices.getUserMedia({video,audio:false});
         if (signal.aborted) return release(stream);
         v.autoplay = true;
@@ -115,28 +119,54 @@ class Capture {
     }
   }
 
+  frameId(v) {
+    return v.getVideoPlaybackQuality?.().totalVideoFrames || v.currentTime;
+  }
+
+  waitingForFrame() {
+    for (const v of this.videos.values()) {
+      const last = this.previousFrames.get(v);
+      if (last && this.frameId(v) === last.frame && performance.now()-last.at < 100) return true;
+    }
+    return false;
+  }
+
   image(v, area) {
     const track = v.srcObject?.getVideoTracks()[0];
     if (v.readyState < 2 || track?.muted || track?.readyState === 'ended') return null;
     if (track) {
-      const frame = v.getVideoPlaybackQuality?.().totalVideoFrames || v.currentTime;
-      const last = this.previousFrames.get(v);
-      if (last?.frame !== frame) this.previousFrames.set(v,{frame,at:performance.now()});
-      else if (performance.now() - last.at > 150) return null;
+      const frame = this.frameId(v);
+      if (this.previousFrames.get(v)?.frame === frame) return null;
+      this.previousFrames.set(v,{frame,at:performance.now()});
     }
-    const c = this.canvas;
+    let c = this.canvases.get(v);
+    if (!c) {
+      c = document.createElement('canvas');
+      this.canvases.set(v,c);
+    }
     const [x,y,width,height] = area || [0,0,v.videoWidth,v.videoHeight];
     const scale = Math.min(1,640/Math.max(width,height));
-    c.width = Math.round(width*scale);
-    c.height = Math.round(height*scale);
-    c.getContext('2d').drawImage(v,x,y,width,height,0,0,c.width,c.height);
+    if (c.width !== Math.round(width*scale)) c.width = Math.round(width*scale);
+    if (c.height !== Math.round(height*scale)) c.height = Math.round(height*scale);
+    c.getContext('2d',{willReadFrequently:true}).drawImage(v,x,y,width,height,0,0,c.width,c.height);
     return c.toDataURL('image/jpeg',.72).split(',')[1];
+  }
+
+  snapshot(session, area, origin) {
+    const time = performance.now();
+    const ms = this.files ? this.position : Math.floor(time-origin);
+    const body = {session};
+    for (const [view,v] of this.videos) {
+      body[view] = {ms,jpeg:this.image(v,view === 'front' ? area : null)};
+    }
+    return {time,ms,body:JSON.stringify(body),encodeMs:performance.now()-time};
   }
 
   async run(onResult,onStop) {
     const {signal} = this.request = new AbortController();
     let session = crypto.randomUUID(), selectedArea = this.faceArea;
     const origin = performance.now();
+    let next = null, timer, delay = 24;
     try {
       while (!signal.aborted) {
         if (this.files) {
@@ -150,22 +180,41 @@ class Capture {
           }));
         }
         if (signal.aborted) return;
-        const time = performance.now();
-        const ms = this.files ? this.position : Math.floor(time-origin);
         if (selectedArea !== this.faceArea) {
           selectedArea = this.faceArea;
           session = crypto.randomUUID();
+          next = null;
         }
-        const body = {session};
-        for (const [view,v] of this.videos) {
-          body[view] = {ms,jpeg:this.image(v,view === 'front' ? selectedArea : null)};
+        if (next && performance.now()-next.time >= 100) next = null;
+        if (!this.files && !next && this.waitingForFrame()) {
+          await new Promise(resolve => setTimeout(resolve,5));
+          continue;
         }
-        const response = await fetch('/frame', {
+        const frame = next || this.snapshot(session,selectedArea,origin);
+        next = null;
+        const {time,ms,body} = frame;
+        const sent = performance.now();
+        const pending = fetch(this.files ? '/video' : '/camera', {
           method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify(body), signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
+          body, signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
         });
+        // While the GPU runs, encode at most one future pair. No concurrent
+        // requests or out-of-order updates to timers, snapshots or the journal.
+        if (!this.files) {
+          timer = setTimeout(() => {
+            if (signal.aborted || selectedArea !== this.faceArea || this.waitingForFrame()) return;
+            try { next = this.snapshot(session,selectedArea,origin); }
+            catch { next = null; } // Retry synchronously so capture errors surface.
+          },Math.max(12,Math.min(55,delay)));
+        }
+        const response = await pending;
         if (!response.ok) throw new Error();
         const result = await response.json();
+        clearTimeout(timer);
+        if (next) {
+          const cost = performance.now()-sent;
+          delay = .65*delay + .35*(cost - next.encodeMs - 10);
+        } else delay = 15;
         if (signal.aborted) return;
         if (selectedArea === this.faceArea) onResult(result,ms);
         this.position += 100;
@@ -174,6 +223,8 @@ class Capture {
       }
     } catch {
       if (!signal.aborted) onStop('辨識中斷，請檢查影像與本機服務。');
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

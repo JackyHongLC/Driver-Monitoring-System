@@ -57,15 +57,17 @@ function alerts(ids,source,time) {
     events.unshift(event);
     active.push(event);
   }
-  if (added.length && sound) beep();
+  if (added.length && sound) beep(document.body.dataset.level === "3" ? 3 : 2);
 }
 
 function startReading() {
+  resetDrive();
   capture.run((data,ms) => {
     const time = capture.files ? new Date(ms).toISOString().slice(11,19) : new Date().toTimeString().slice(0,8);
     const changed = !result || ['eye','mouth','behavior'].some(k => result[k] !== data[k])
       || result.alerts.join() !== data.alerts.join();
     result = data;
+    updateDrive(data);
     alerts(data.alerts,capture.name,time);
     if (changed) render();
     else showDetails();
@@ -182,20 +184,75 @@ function notice(text) {
   noticeTimer = setTimeout(() => $('notice').hidden = true, 4200);
 }
 
-function beep() {
+let selectedSpeaker='default';
+try { selectedSpeaker=localStorage.getItem('drive-output') || 'default'; } catch {}
+function rememberSpeaker(value) {
+  selectedSpeaker=value;
+  try { localStorage.setItem('drive-output',value); } catch {}
+}
+$('speaker').onchange = () => {
+  rememberSpeaker($('speaker').value);
+  $('speakerNote').textContent='已選取輸出，請按「試聽」確認。';
+};
+async function refreshSpeakers() {
+  const menu=$('speaker');
+  let devices=[];
+  if (location.protocol==='http:') {
+    try { devices=await getRows('/outputs'); } catch {}
+  }
+  const options=[new Option('瀏覽器','browser')];
+  if (devices.length) {
+    options.unshift(new Option('系統預設喇叭','default'));
+    for (const d of devices) options.push(new Option(d.label+(d.muted?'（已靜音）':''),d.id));
+  }
+  menu.replaceChildren(...options);
+  const available=options.some(o=>o.value===selectedSpeaker);
+  menu.value=available ? selectedSpeaker : options[0].value;
+  $('speakerNote').textContent=available ?
+    '接上喇叭後按「重新偵測」。橙色兩短聲、紅色一長聲。' :
+    '找不到原輸出，暫用瀏覽器。請確認音訊裝置。';
+  if (!available) selectedSpeaker='browser';
+}
+async function beep(level=2,preview=false) {
+  if (!sound && !preview) return;
+  if (selectedSpeaker!=='browser' && location.protocol==='http:') {
+    try {
+      const reply=await fetch('/sound',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({sink:selectedSpeaker==='default'?'':selectedSpeaker,level}),
+        signal:AbortSignal.timeout(5500)});
+      const {status}=await reply.json();
+      if (status==='played') {
+        if (preview) $('speakerNote').textContent='已送出試聽音，請確認喇叭有聲音。';
+        return;
+      }
+      if (status==='busy') return;
+    } catch {}
+    if (!sound && !preview) return;
+    $('speakerNote').textContent='喇叭輸出失敗，已切換到瀏覽器。請重新偵測。';
+    selectedSpeaker='browser';
+    $('speaker').value='browser';
+    notice('已改用瀏覽器提示音');
+  }
+  browserTone(level);
+}
+function browserTone(level) {
   try {
     audio ??= new AudioContext();
     audio.resume().catch(() => notice('無法播放警示音'));
-    for (const [i, frequency] of [590,740].entries()) {
-      const at = audio.currentTime + i * .23;
+    const red = level === 3;
+    const start = audio.currentTime;
+    for (const [i, frequency] of (red ? [880] : [590,740]).entries()) {
+      const at = start + i * .23, end = at + (red ? 1.2 : .2);
       const tone = audio.createOscillator(), gain = audio.createGain();
-      tone.frequency.value = frequency;
+      tone.frequency.setValueAtTime(frequency,at);
+      if (red) tone.frequency.linearRampToValueAtTime(1240,end);
       gain.gain.setValueAtTime(.001,at);
       gain.gain.exponentialRampToValueAtTime(.1,at+.012);
-      gain.gain.exponentialRampToValueAtTime(.001,at+.19);
+      if (red) gain.gain.setValueAtTime(.1,end-.05);
+      gain.gain.exponentialRampToValueAtTime(.001,end);
       tone.connect(gain).connect(audio.destination);
       tone.start(at);
-      tone.stop(at+.2);
+      tone.stop(end);
     }
   } catch { notice('無法播放警示音'); }
 }
@@ -217,6 +274,7 @@ function showDetails() {
   if (!$('check').hidden) updateCheck();
   if (capture) {
     $('info').textContent = capture.name + ' · ' + labels[capture.selected] +
+      (result?.runtime ? ' · '+result.runtime : '') +
       (result ? ' · 辨識耗時 ' + Math.round(result.latency_ms) + ' 毫秒' : '');
     for (const key of ['eye','mouth','behavior']) $(key).textContent = result?.[key] || '—';
   }
@@ -235,7 +293,7 @@ function render() {
     if (!b.hidden) b.textContent = labels[capture.selected] + ' ⇄ ' + labels[views.find(k => k !== capture.selected)];
   });
   $('pause').disabled = !!finished || !!capture && !capture.ready;
-  $('frameSwitch').disabled = !!capture || live;
+  $('frameSwitch').disabled = live;
   const normal = state === demos.normal;
   const home = homeMessage(state);
   document.documentElement.style.setProperty('--accent', $('home').hidden ? state.color : home.color);
@@ -262,6 +320,7 @@ function render() {
   $('behavior').textContent = missing ? '—' : mode === 'phone' ? '使用手機' : mode === 'distraction' ? '駕駛分心' : '雙手握方向盤';
 
   showDetails();
+  drawDrive();
   const actions = {
     camera: capture ? ico('off') + (capture.ready ? '停止' + capture.name.slice(2) : '取消開啟') : ico(live ? 'off' : 'camera') + (pendingCamera ? '取消開啟' : live ? '關閉鏡頭' : '影像來源'),
     sound: ico(sound ? 'volume' : 'mute') + (sound ? '靜音' : '開啟聲音'),
@@ -284,6 +343,7 @@ function render() {
 }
 
 function stopCamera() {
+  resetDrive();
   if (capture) {
     finished = capture.name;
     elapsed = capture.files ? capture.position : elapsed + (paused ? 0 : performance.now() - start);
@@ -344,6 +404,8 @@ async function toggleCamera() {
 }
 
 function go(id) {
+  if(id==='history') loadTrips();
+  if(id==='settings') refreshSpeakers();
   if (id === 'check' && !capture) stopCamera();
   if (!capture && (id === 'history' || id === 'settings')) stopCamera();
   document.querySelectorAll('section').forEach(section => {
@@ -393,11 +455,14 @@ $('dial').onclick = () => $('shortcuts').showModal();
 $('sound').onclick = $('audioSwitch').onclick = () => { sound = !sound; render(); };
 $('box').onclick = $('frameSwitch').onclick = () => { boxes = !boxes; render(); };
 $('dim').onclick = () => { dim = !dim; render(); };
-$('test').onclick = beep;
+$('test').onclick = () => beep(2,true);
+$('testRed').onclick = () => beep(3,true);
+$('recheck').onclick = refreshSpeakers;
 $('pause').onclick = () => {
   togglePause();
   if (capture) {
     if (paused) {
+      resetDrive();
       capture.request.abort();
       result = null;
       active = [];

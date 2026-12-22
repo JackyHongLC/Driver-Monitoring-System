@@ -31,8 +31,8 @@
 | 分心分類 `src/distraction/` | 已提供 [SAM-DD 側拍推論權重](docs/distraction.md#已訓練的側拍權重)，可用 [Tester 分析](docs/distraction.md#tester-分心計時前的單幀分析)核對進入分心計時的單幀訊號 | 用實拍比對低頭誤判、右手傳訊息漏判及預警時間 |
 | 預警 [src/warning/replay.py](src/warning/replay.py) | [離線提案](README.md#從雙路錄影試算預警提案)可分路計時、[回查側面動作](README.md#回查分心持續時間與警示起點)及[比對人工標註](README.md#用人工標註核對分心警示) | 以同步實拍及獨立標註核對誤報與未確認片段 |
 | 哈欠 [src/warning/yawns.py](src/warning/yawns.py) | 即時面板與回放共用[哈欠候選計次](README.md#從正面觀測試算哈欠次數提案)，只供對照 | 用實拍核對遮擋及分隔條件 |
-| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可看動作、分數和哈欠候選。回放支援警示統計、跳轉和[人工標註篩選](README.md#用人工標註核對分心警示)。[行車守護](src/ui/drive/index.html)支援[單雙鏡頭辨識與影片回放](README.md#啟動行車守護)、切換視角、響鈴及紀錄 | 用同步實拍核對動作變化、低信心與警示時機，待測實機延遲與響鈴 |
-| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測。[匯出](docs/distraction.md#3-單張推論與匯出)比對失敗會保留原檔。[引擎三方比對](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)僅經模擬。已補[正面 ONNX 與雙路板端啟動](docs/jetson.md) | 核對低對比畫面的數值差異，待 [Jetson 量測](docs/distraction.md#6-在-jetson-orin-nano-檢查環境) |
+| 監測介面 [即時視窗](src/ui/display.py) 與 [回放](src/ui/warnings.py) | [雙路展示](README.md#先看雙路預警展示)可看動作、分數和哈欠候選。回放支援警示統計、跳轉和[人工標註篩選](README.md#用人工標註核對分心警示)。[行車守護](src/ui/drive/index.html)支援[單雙鏡頭辨識與影片回放](README.md#啟動行車守護)、[辨識框、FPS、分級警示與本機事件報告](README.md#板端事件與報告) | [板端紅色長音](README.md#切換加速與提示音)已驗證 Jabra 路由，待校時、實聽及實拍核對 |
+| 訓練與部署 `training/`、`src/distraction/` | 已完成 [SAM-DD 全量訓練](docs/distraction.md#sam-dd-側拍全量訓練)、[Val 獨立評估](docs/distraction.md#val-獨立評估)與十張 ONNX 抽測。[匯出](docs/distraction.md#3-單張推論與匯出)比對失敗會保留原檔。[引擎三方比對](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)僅經模擬。已補[正面 ONNX 與雙路板端啟動](docs/jetson.md) | [雙 YOLO 並行實測](docs/jetson.md#雙路並行與紅色長音實測)雙路檢查 14.96、15.44 FPS。待有標註資料核對精度與長時熱穩定性 |
 
 ## 跨模組約定
 
@@ -382,3 +382,24 @@
 - 合併組員 07c7390。保留雙路檢查、手動選框、哈欠複檢及通話顯示。啟動預熱與推論共用常駐執行緒，耗時包含排隊。鏡頭與影片先裁切，再縮到長邊 640、JPEG 品質 0.72。沿用三份原權重，閉眼 1 秒、分心 2 秒。
 - 側面物件 416、骨架 320。縮圖後方向盤曾被當成手機，手機候選達門檻時另用 640 複檢。內建測試圖沿用 960、品質 0.85，複測恢復正常駕駛。同一張圖用 Chrome 縮至 640、品質 0.72 仍曾誤判，需實拍確認誤報、漏報及複檢成本。
 - 本機 251 項測試通過，Chrome 獨立服務驗證正式權重、雙路影片、選框還原、暫停恢復、模擬單鏡頭。這次未重測實體鏡頭和 Jetson。
+
+### 2026-12-22｜雙 YOLO 即時面板與行車報告｜codex/drive-events（基於 3cd78ae）｜待整合
+
+- 行車守護加入正側面偵測框、推論回應 FPS、三級警示、事件照片、時間軸、各級統計、CSV 與列印。分級門檻為展示提案。新增 src/journal.py 在本機保存 SQLite 資料與照片，不提交紀錄。
+- src/dashboard.py 保留原 /frame 並附加 boxes，新增 /camera 與 /video 供面板持久化，獨立分段。側面 yolo_pose 僅新增 detections，不改動分類結果。閉眼、哈欠、分心原計時條件不變。
+- Windows 完整測試 255 項通過，Orin 的 dashboard、journal、yolo_pose、fatigue_adapter、live、warning、yawns 等 88 項通過。板上獨立 Chromium 用模擬閉眼約 8 秒確認三級、三次響鈴呼叫、一筆事件和 JPEG 回讀。未實測喇叭。
+- 板端 CUDA 雙 C270 取像加 /frame 實測 30 組約 6.68 組／秒，服務端 P95 約 156 ms。含顯示與儲存的 Chromium 實測讀到 3.9 FPS，單段 32 組影像有效。此為短測，未驗證辨識準確度。Orin 未校時，日期由主機提供，事件長度依取樣時間計算。
+- 下一步請預警及介面組員核對誤報、分級門檻、事件保存期限與實際喇叭。部署組員需核對系統時鐘、長跑磁碟用量與效能。
+
+### 2026-12-22｜雙 YOLO TensorRT 與聲音提示｜codex/drive-events｜已實測
+
+- Orin Nano Super 的眼嘴、物件和姿勢三份權重已分開建置 TensorRT FP16 引擎。新增 src/drive_trt.py、src/drive_compare.py、src/alert_audio.py 和桌面啟動腳本。面板透過 --trt-dir 選擇，未指定時保留 PyTorch。語意與門檻不變，網頁在 FPS 旁顯示 PT 或 TRT。
+- Windows 259 項、Orin 92 項測試通過。固定回應由 7.27 增至 9.63 組／秒，30 組重播三輪的四個狀態欄位一致。兩支實體 C270 搭配無頭 Chromium 短測由 3.59 增至 4.89 組／秒。詳見[實測限制](docs/jetson.md#orin-nano-super-雙鏡頭實測)。
+- 驗證桌面啟動、瀏覽器 L2 與 L3 音訊請求、PulseAudio 串流與靜音。外接音箱未接，未測實際可聽程度。引擎只留在原板。下次請接音箱後在「設定」重新偵測及試聽，並用長片核對溫度、穩定性和警示時間。
+
+### 2026-12-22｜雙路並行推論與長音｜codex/drive-events｜已實測
+
+- 變更：`src/fast_yolo.py` 重用三個 TensorRT 引擎的緩衝區，`src/dashboard.py` 在同一組內並行正側推論，`src/journal.py` 重用 WAL 連線，網頁預先編碼至多一組畫面並排除重複幀。設定頁可分別試聽橙色短音和紅色 1.2 秒長音。
+- 介面：桌面沿用 `--trt-dir`。另加 `--standard-trt` 可用舊推論路徑。雙鏡頭要求各 640 × 480、最高 20 FPS，面板只計所選鏡頭皆有效的完成組數。L3 持續時每隔至少 1.8 秒重響。保留兩次複查、原輸入尺寸、分級門檻和既有資料。
+- 驗證：Windows 全套 264 項、Orin 相關 97 項通過。同設定雙路檢查從 4.91 到 14.96 FPS，重測 15.44 FPS。固定 30 組重播三輪的四個狀態和框類別順序皆一致。Jabra 音訊路由與靜音測試通過，詳見[量測條件](docs/jetson.md#雙路並行與紅色長音實測)。
+- 下一步：請介面組員在實體喇叭確認紅色長音，辨識組員用標註資料核對遮擋、低光與手機誤報，部署組員長時間觀察熱穩定度、資料庫空間與板端時鐘。本次未測長時間運作、實體螢幕刷新及現場音量。

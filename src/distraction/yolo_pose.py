@@ -192,15 +192,17 @@ class YoloPoseDistraction:
     codes = CODES
     labels = LABELS
 
-    def __init__(self, det_weights: Path, pose_weights: Path, *, device=None, half=False, imgsz=416, pose_imgsz=320):
+    def __init__(self, det_weights: Path, pose_weights: Path, *, device=None, half=False, imgsz=416, pose_imgsz=320,
+                 model_factory=None):
         if not det_weights.is_file():
             raise ValueError(f"找不到物件偵測權重：{det_weights}")
         if not pose_weights.is_file():
             raise ValueError(f"找不到骨架偵測權重：{pose_weights}")
-        from ultralytics import YOLO
-
-        self.det_model = YOLO(str(det_weights.resolve()))
-        self.pose_model = YOLO(str(pose_weights.resolve()))
+        if model_factory is None:
+            from ultralytics import YOLO
+            model_factory = YOLO
+        self.det_model = model_factory(str(det_weights.resolve()), task="detect")
+        self.pose_model = model_factory(str(pose_weights.resolve()), task="pose")
         self.device = device
         self.imgsz = imgsz
         self.pose_imgsz = pose_imgsz
@@ -255,9 +257,16 @@ class YoloPoseDistraction:
             person_box = tuple(float(v) for v in boxes_xyxy[best_i])
             kdata = pose_res.keypoints.data
             if kdata is not None and len(kdata) > best_i:
-                keypoints = kdata[best_i].detach().cpu().numpy().tolist()
+                keypoints = kdata[best_i].tolist()
 
-        return classify_scene(objects, keypoints, person_box, frame_bgr.shape, timestamp_ms)
+        prediction = classify_scene(objects, keypoints, person_box, frame_bgr.shape, timestamp_ms)
+        names = {PHONE_CLASS: "手機", CUP_CLASS: "杯子", BOTTLE_CLASS: "水瓶"}
+        prediction["detections"] = [
+            dict(label=names[o["cls"]], xyxy=o["xyxy"], confidence=o["conf"])
+            for o in objects if o["cls"] in names and o["conf"] >= PHONE_MIN_SCORE]
+        if person_box:
+            prediction["detections"].append(dict(label="駕駛", xyxy=person_box))
+        return prediction
 
 
 def load_yolo_pose_predictor(det_weights: Path, pose_weights: Path, *, device=None):

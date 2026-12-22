@@ -57,7 +57,7 @@ header,footer {
 header { padding-top:max(env(safe-area-inset-top),2vh); background:linear-gradient(#050f1df5,transparent) }
 .brand { margin-right:auto; font-size:1.35em; letter-spacing:.12em; font-weight:750 }
 .brand svg { width:1.5em; color:var(--green) }
-#simulate,.camera,#pause,#test,#box {
+#simulate,.camera,#pause,#test,#testRed,#box {
   background:#132336de;
   border-color:#bddaff38;
 }
@@ -156,7 +156,13 @@ p { font-size:.9em; line-height:1.7; margin:1.3em 0 0 }
 .event span { margin-left:auto; color:var(--soft); font-size:.9em }
 .empty { display:grid; justify-items:center; margin-top:17vh; gap:1em }
 #test,.row [role=switch] { margin-left:auto }
-#test + button { margin-left:0 }
+#test,#testRed { font-size:.9em; padding:.55em .65em; white-space:nowrap }
+#testRed { color:#ffaba8 }
+@media(max-width:540px) {
+  #settings .row:has(#test) { flex-wrap:wrap; gap:.5em; height:auto }
+  #settings .row:has(#test) i { display:none }
+}
+#test + button,#testRed + button { margin-left:0 }
 [role=switch] { padding:0; min-width:3em; position:relative }
 [role=switch]::before,[role=switch]::after { content:""; position:absolute; height:1.6em; width:3em; border-radius:2em; background:#485a70 }
 [role=switch]::after { width:1.2em; height:1.2em; background:white; transform:translateX(-.7em) }

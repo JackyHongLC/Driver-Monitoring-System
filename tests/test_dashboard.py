@@ -1,5 +1,5 @@
 import base64
-from threading import current_thread
+from threading import Barrier, current_thread
 import unittest
 
 import cv2
@@ -45,6 +45,30 @@ class TestDashboard(unittest.TestCase):
         self.assertEqual(len(workers), 4)
         self.assertEqual(len(set(workers)), 1)
         self.assertIsNot(workers[0], current_thread())
+
+    def test_parallel_pairs_join_before_advancing_timers(self):
+        gate = Barrier(2, timeout=3)
+        workers = {}
+        def predictor(key):
+            def run(frame, ms):
+                workers.setdefault(key, set()).add(current_thread())
+                gate.wait()
+                return observation(ms, action=2)[key]
+            return run
+
+        app = Dashboard(predictor('fatigue'), predictor('distraction'), parallel=True)
+        self.addCleanup(app._worker.shutdown)
+        self.addCleanup(app._side.shutdown)
+        image = np.arange(192, dtype=np.uint8).reshape(8, 8, 3)
+        jpeg = base64.b64encode(cv2.imencode('.jpg', image)[1]).decode()
+        for ms in (0, 100, 200):
+            sample = dict(ms=ms, jpeg=jpeg)
+            result = app.process(dict(session='pair', front=sample, side=sample))
+            self.assertEqual(result['progress']['distraction_ms'], ms)
+            self.assertEqual(result['progress']['eye_ms'], ms)
+            self.assertTrue(all(c['valid'] for c in result['checks'].values()))
+        self.assertEqual([len(w) for w in workers.values()], [1, 1])
+        self.assertTrue(workers['fatigue'].isdisjoint(workers['distraction']))
 
     def test_call_label_shared_without_changing_message_class(self):
         stream = DriveSession()
