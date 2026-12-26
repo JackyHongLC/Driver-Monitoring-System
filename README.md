@@ -1,14 +1,41 @@
-# Driver Monitoring System｜駕駛疲勞與分心監測系統
+# 行車守護｜駕駛疲勞與分心監測系統
 
-本專題以車內攝影機影像辨識駕駛的疲勞徵兆與分心行為，目標是在駕駛持續閉眼、頻繁打哈欠或使用手機時，透過監測介面提供即時提醒。
+行車守護是一個在 Jetson Orin Nano Super 上執行的深度學習課堂專題。正面鏡頭觀察駕駛的眼睛與嘴巴，側面鏡頭觀察上半身、手部與手機。系統把連續影格轉成可回看的警示事件。例如，短暫眨眼會被濾掉；持續閉眼達 1 秒時，網頁會顯示橙色警示、發出提示音，並保存該次事件的影像。
 
-開啟[行車守護靜態頁](src/ui/drive/index.html)可示範警示或預覽鏡頭。實際辨識與影片回放請從下方服務開啟。
+## 三個模型如何產生一筆警示
+
+| 階段 | 輸入與輸出 |
+| --- | --- |
+| 正面辨識 | 專題訓練的 YOLOv8n 從正面影格找出睜眼、閉眼與哈欠，輸出眼嘴框、類別與信心分數。 |
+| 側面辨識 | 預訓練的 YOLO11n 偵測人與物件，YOLO11n-pose 定位人體關節。程式依手機位置與手腕等關節的相對位置判斷動作，例如講電話。 |
+| 雙路整合 | 正側影格各自推論，同一組結果到齊後才更新計時。預警程式綜合異常持續時間、近 30 秒的閉眼率與分心占比。鏡頭遮擋或影像缺失會獨立計時。 |
+| 事件紀錄 | 面板顯示黃、橙、紅三級狀態。達橙色時記錄事件，有可用影像時保存一張照片。連續恢復正常 1 秒後解除。可在「警示紀錄」下載 CSV 或列印報告。 |
+
+## 實際跑得多快？
+
+團隊在 Orin Nano Super 上用三個 TensorRT FP16 引擎與兩支 Logitech C270 測試最新預警流程。每支攝影機要求 640 × 480、最高 20 FPS。下表的「一組」代表面板收到一次包含正、側兩路新影像的結果，涵蓋取像、推論、網頁更新和 SQLite 紀錄。
+
+| 雙鏡頭短測 | 量測時間 | 完成組數 | 平均組／秒 | 伺服器處理 P95 |
+| --- | ---: | ---: | ---: | ---: |
+| 第一輪 | 35.06 秒 | 539 | 15.37 | 54.0 ms |
+| 相同鏡頭順序再測 | 45.07 秒 | 620 | 13.76 | 66.7 ms |
+| 對調正側鏡頭 | 35.04 秒 | 538 | 15.35 | 52.5 ms |
+
+P95 表示約 95% 的請求在所列時間內完成伺服器處理。第一、三輪雖持續收到影像，正面仍曾因眼睛無法判讀而觸發遺失提示。這三輪採無頭 Chromium、靜音；實車誤報與漏報、長時間熱穩定性及現場音量仍待驗證。[完整量測條件與結果](docs/jetson.md#四項預警整合後的雙鏡頭實測)
+
+專案另保留用於比較的 **MobileNetV3-Small 側面十類分類器**。其 SAM-DD 獨立測試共 14,336 張，準確率 80.33%、macro F1 為 0.7479。這組成績只適用於該分類器；目前網頁預設使用上表的 YOLO 物件與姿勢流程。[分類實驗與混淆分析](docs/distraction.md#val-獨立評估)
 
 ## 啟動行車守護
 
-此分支的網頁預設沿用組員 d1d5dd0 的實測組合。正面使用[眼嘴權重](#換機後核對雙路權重) `weights/best.pt`，側面將 Ultralytics 預訓練的 [yolo11n.pt](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt) 與 [yolo11n-pose.pt](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-pose.pt) 放入 `weights/`。缺檔會停止，沒有自動替換。舊版側面分類須明確指定 `--distraction-backend classifier` 或 `--distraction 路徑`。雙 YOLO 網頁請用[三引擎部署步驟](docs/jetson.md#雙-yolo-網頁與-tensorrt-fp16)。下方單一側面分類引擎與 src.live 的命令列仍使用原分類流程。
+**1. 準備模型。** 下載專案後，將下列三個檔案放在專案根目錄的 `weights/`，保留表中的檔名。
 
-在專案根目錄執行。已備妥環境和下列三份權重可直接執行最後一行。Windows 桌機以 Python 3.11 為例，有相容 NVIDIA 顯示卡時可先安裝 CUDA 版 PyTorch。Jetson 請改看[板端部署](docs/jetson.md)。
+| 檔名 | 用途 | 來源 |
+| --- | --- | --- |
+| `best.pt` | 正面眼嘴偵測 | [團隊眼嘴權重，版本 ddbda15](https://github.com/JackyHongLC/Driver-Monitoring-System/blob/ddbda15aa8a8324977d8a6abb5e9e6e18d29480e/results/best.pt) |
+| `yolo11n.pt` | 側面物件偵測 | [Ultralytics 權重](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt) |
+| `yolo11n-pose.pt` | 側面人體姿勢 | [Ultralytics 權重](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-pose.pt) |
+
+**2. 啟動服務。** Windows 桌機以 Python 3.11 為例，在專案根目錄開啟 PowerShell。下例沿用專案測試的 CUDA 11.8 版 PyTorch，若要指定 CPU，可在最後一行加上 `--device cpu`。
 
 ```powershell
 py -3.11 -m venv .venv
@@ -17,7 +44,16 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m src.dashboard
 ```
 
-用 Chrome 開啟 <http://127.0.0.1:8765/>，按「影像來源」。服務只接受本機同源辨識請求。鏡頭與影片取樣時先套用選框，再將長邊縮到最多 640 像素，以 JPEG 送到這台電腦上的 Python 程式，首次達到橙色警示時保存該路當下的 JPEG（正面選框時為裁切畫面）。停止服務按 Ctrl+C。若桌機需改用 CPU，在啟動指令後加 `--device cpu`。
+在 **Jetson** 上請使用與板上 JetPack 相容的環境。用原始權重可執行 `python3 -m src.dashboard --device cuda:0`；若要重現上表效能，須先在目標板建置三個引擎，再用 `--trt-dir` 指向該目錄。[Orin 環境、建置與啟動指令](docs/jetson.md#雙-yolo-網頁與-tensorrt-fp16)
+
+**3. 觀察一次完整事件。** 在服務所在的電腦開啟 <http://127.0.0.1:8765/>，進入「雙路檢查」，選好正面與側面鏡頭。先用「測試兩路」確認模型能回傳框，再開始即時辨識。課堂上可用已對齊的正側面影片，依序展示正常、持續閉眼、恢復正常，最後到「警示紀錄」查看觸發與解除時間。
+
+## 操作與實驗手冊
+
+若要重現 SAM-DD 分類實驗，可用 `python -m src.dashboard --distraction-backend classifier` 選擇 MobileNetV3 側面後端。若只想在課堂上介紹介面，可在本機瀏覽器開啟 [靜態展示頁](src/ui/drive/index.html) 手動示範警示。
+
+<details>
+<summary>攝影機、警示門檻、提示音與報告</summary>
 
 - **[雙路檢查](http://127.0.0.1:8765/#check)**　按「影像來源」選正面和側面，兩路會並排顯示。按「測試兩路」可用內建圖片各跑一次辨識，不計時、不響鈴。若臉部太小，點正面影像的鼻子附近，讓綠框包含眼睛和嘴巴。手動選框位置固定，點「恢復全畫面」可取消。切換範圍會重新計時。
 - **即時辨識**　先按「允許使用並更新鏡頭清單」。正面對準眼嘴，側面拍上半身和手。單鏡頭只選對應角度，另一路選「不使用」。兩路皆開時可切換觀看，兩邊仍持續辨識。頁面切到背景會停止取像。
@@ -69,6 +105,11 @@ python3 -m src.dashboard --trt-dir results/active-trt \
 - 黃色 L1 為開始計時（閉眼先過濾 300 ms 以內的短眨眼），橙色 L2 沿用預設閉眼 1 秒、哈欠 350 ms、分心 2 秒。達 L2 時響鈴並拍照，同一事件只保存一張。再持續 3 秒轉紅色 L3，持續未解除時每隔至少 1.8 秒再播放一次長音，靜音時不響。這些為展示提案，尚未用標註實拍資料驗證。
 - 進入「警示紀錄」選監測段，按「更新」重讀，事件 CSV 可下載，列印可選 PDF。每段分開計算，暫停後續跑或重新框選會建立新段。事件終點是最後一次觀測異常的時間。統計以事件最高等級分組，有效比例指所有選用鏡頭皆能提供有效畫面的組數占比。
 - 同源 POST `/camera`、`/video` 會記錄事件。原 `/frame` 不記錄。GET `/drives`、`/events/{id}`、`/photo/{id}` 僅供本機面板讀取。
+
+</details>
+
+<details>
+<summary>程式入口、權重核對與模型訓練</summary>
 
 ## 要改哪裡？
 
@@ -124,6 +165,11 @@ python -m training.train_fatigue --data datasets/Eyes_Yawning/data.yaml --weight
 **換機後使用側面 ONNX**，先依[分心辨識指南](docs/distraction.md#用錄影測試分心分類)核對模型和同名清單。下方 `src.monitor` 與 `src.live` 範例可改用 `--distraction weights/best.onnx`，並把 `best.onnx.json` 放在同一目錄。預警和回放檔格式不變。
 
 **在 Jetson 試用側面 TensorRT**，先在目標板建置引擎，用 [`--with-python` 比對 ONNX、trtexec 與 Python](docs/distraction.md#8-用相同輸入比對-onnx-和-tensorrt)，再按[板端推論步驟](docs/distraction.md#10-用板端引擎試跑側面分心分類)測試。兩個入口都可改用 `--distraction results/orin-run-01/model.engine`。正面仍使用獨立的眼嘴模型。
+
+</details>
+
+<details>
+<summary>命令列展示、雙鏡頭取像與錄影回放</summary>
 
 ## 先看雙路預警展示
 
@@ -230,6 +276,11 @@ python -m src.monitor --front results/front.mp4 --side results/side.mp4 --fatigu
 3. **判讀資料**。每行以較早的校正時間作為 `timestamp_ms`，`skew_ms` 是側面減正面的毫秒差，未配對時為 `null`。`fatigue` 和 `distraction` 各自保留校正時間。未配對列用 `unpaired_view` 標明本次取樣來自 `front` 或 `side`。另一側用該行時間標記 `valid=false` 並清空結果。正面有效但無眼嘴框時 `detections=[]`，無法據此判定清醒。分心單路展示請繼續使用原本的回放命令。
 
 本工具只處理錄影。只有一個視角時，請單獨測試該視角的模組，避免把同一段錄影交給兩路。
+
+</details>
+
+<details>
+<summary>預警實驗、人工標註與資料配置</summary>
 
 ## 從雙路錄影試算預警（提案）
 
@@ -349,3 +400,5 @@ python -m src.distraction.demo --output results/example.html
 | `datasets/State_Farm/` | 駕駛影像與動作分類標註 |
 | `weights/` | 模型權重與部署檔 |
 | `runs/`、`results/` | 訓練紀錄與實驗結果 |
+
+</details>
